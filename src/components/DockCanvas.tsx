@@ -57,7 +57,7 @@ export function DockCanvas({ api, tool }: Props) {
 
   useEffect(() => {
     const img = new Image();
-    img.src = "/assets/dock_image_square.png";
+    img.src = "/assets/square_float.png";
     img.onload = () => setCubeImage(img);
   }, []);
 

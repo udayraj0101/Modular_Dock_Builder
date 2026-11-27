@@ -115,11 +115,12 @@ function drawGrid(
   ctx.stroke();
 }
 
-// dock_image_square.png (Rishabh v1, auto-cropped square 1450×1450). Lug
-// tips symmetric within 4px across all 4 corners; body fills 88% of PNG.
-// Overshoot (1/0.881 - 1) / 2 ≈ 0.067 makes bodies touch and lug centers
-// land at the grid intersections.
-const LUG_OVERSHOOT = 0.067;
+// square_float.png: float body (excluding corner diamond lugs) fills ~78%
+// of the PNG; the diamond lugs extend to the PNG edge. Overshoot
+// (1/0.78 - 1) / 2 ≈ 0.13 scales the image so bodies touch and neighbour
+// lugs overlap at the shared grid corner. Note: the lugs stay visible as
+// 4 distinct diamonds at a 4-way junction — that is the art, not a bug.
+const LUG_OVERSHOOT = 0.13;
 
 function drawCubes(
   ctx: CanvasRenderingContext2D,
