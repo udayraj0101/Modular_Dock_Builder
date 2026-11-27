@@ -32,7 +32,28 @@ describe("BOM computation", () => {
       internalConnections: 2,
       exposedEdges: 8,
       fourWayIntersections: 0,
+      shortFenders: 0,
+      longFenders: 0,
     });
     expect(bom).toHaveLength(4);
+  });
+
+  it("placeholder rules add fender lines only when non-zero", () => {
+    const bom = placeholderRules.computeLines({
+      cubeCount: 1,
+      internalConnections: 0,
+      exposedEdges: 4,
+      fourWayIntersections: 0,
+      shortFenders: 2,
+      longFenders: 1,
+    });
+    expect(bom.map((l) => l.code)).toEqual([
+      "CUBE-500",
+      "CONN-PIN",
+      "PIN-CENTER",
+      "EDGE-CAP",
+      "FENDER-SHORT",
+      "FENDER-LONG",
+    ]);
   });
 });

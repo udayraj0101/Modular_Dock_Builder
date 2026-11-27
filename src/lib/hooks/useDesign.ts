@@ -8,6 +8,11 @@ import {
   removeCube as removeCubeFn,
   removeRange as removeRangeFn,
 } from "@/lib/dock/design";
+import {
+  addFender as addFenderFn,
+  removeFenderById as removeFenderByIdFn,
+} from "@/lib/dock/fenders";
+import type { Edge, FenderType } from "@/lib/dock/types";
 import { getDimensions } from "@/lib/dock/design";
 import { getExposedEdges } from "@/lib/dock/adjacency";
 import { validate } from "@/lib/dock/connectivity";
@@ -79,6 +84,17 @@ export function useDesign(options: Options = {}) {
   const removeRange = useCallback(
     (from: CubeCoord, to: CubeCoord) =>
       commit(removeRangeFn(design, from, to)),
+    [commit, design],
+  );
+
+  const addFender = useCallback(
+    (type: FenderType, cornerX: number, cornerY: number, outward: Edge) =>
+      commit(addFenderFn(design, type, cornerX, cornerY, outward)),
+    [commit, design],
+  );
+
+  const removeFender = useCallback(
+    (id: string) => commit(removeFenderByIdFn(design, id)),
     [commit, design],
   );
 
@@ -174,6 +190,8 @@ export function useDesign(options: Options = {}) {
     removeCube,
     addRange,
     removeRange,
+    addFender,
+    removeFender,
     undo: undoAction,
     redo: redoAction,
     reset,

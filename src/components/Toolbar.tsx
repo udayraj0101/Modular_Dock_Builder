@@ -4,12 +4,12 @@ import { useRef, useState } from "react";
 import { deserializeDesign, serializeDesign, designFilename } from "@/lib/dock/io";
 import { templates, buildTemplateByName } from "@/lib/dock/templates";
 import type { UseDesignReturn } from "@/lib/hooks/useDesign";
-import type { ToolMode } from "./DockCanvas";
+import type { PlacementTool } from "./DockCanvas";
 
 type Props = {
   api: UseDesignReturn;
-  tool: ToolMode;
-  onToolChange: (t: ToolMode) => void;
+  tool: PlacementTool;
+  onToolChange: (t: PlacementTool) => void;
   view: "2d" | "3d";
   onViewChange: (v: "2d" | "3d") => void;
 };
@@ -64,18 +64,15 @@ export function Toolbar({ api, tool, onToolChange, view, onViewChange }: Props) 
 
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-2 text-sm">
-      <div className="flex items-center gap-1 rounded-md border border-slate-300 p-0.5">
-        <ToolButton
-          active={tool === "add"}
-          onClick={() => onToolChange("add")}
-          label="Add"
-        />
-        <ToolButton
-          active={tool === "remove"}
-          onClick={() => onToolChange("remove")}
-          label="Remove"
-        />
-      </div>
+      <ToolButton
+        active={tool.kind === "remove"}
+        onClick={() =>
+          onToolChange(
+            tool.kind === "remove" ? { kind: "place-float" } : { kind: "remove" },
+          )
+        }
+        label="Remove"
+      />
 
       <Divider />
 

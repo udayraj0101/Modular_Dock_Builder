@@ -12,6 +12,9 @@ export function InfoPanel({ api }: Props) {
       <Section title="Design">
         <Row label="Name" value={design.meta.name} />
         <Row label="Cubes" value={design.cubes.length.toString()} />
+        {design.fenders.length > 0 && (
+          <Row label="Fenders" value={design.fenders.length.toString()} />
+        )}
         <Row
           label="Dimensions"
           value={
@@ -84,8 +87,9 @@ export function InfoPanel({ api }: Props) {
 
       <Section title="Tips">
         <ul className="list-disc space-y-1 pl-4 text-slate-600 text-xs">
-          <li>Click or drag to place cubes.</li>
-          <li>Right-click a cube to remove it (or switch to Remove tool).</li>
+          <li>Pick a float or fender in the left sidebar, then click to place.</li>
+          <li>Fenders snap to the nearest exposed outer edge.</li>
+          <li>Right-click a cube or fender to remove it (or use the Remove tool).</li>
           <li>Hold Space and drag to pan; scroll wheel to zoom.</li>
           <li>Ctrl / ⌘ + Z to undo, Ctrl / ⌘ + Shift + Z to redo.</li>
         </ul>

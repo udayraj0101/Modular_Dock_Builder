@@ -32,10 +32,26 @@ export type DesignMeta = {
   updatedAt: string;
 };
 
+export type FenderType = "short" | "long";
+
+// A fender's lug attaches to a GRID CORNER on the outer perimeter of the
+// dock (where two cube corner-lugs meet). The body hangs away from the dock
+// in the `outward` direction. Short fenders have one lug; long fenders have
+// two lugs 1 cell apart along the edge direction (east-adjacent for N/S
+// outward, south-adjacent for E/W outward).
+export type Fender = {
+  id: string;
+  type: FenderType;
+  cornerX: number;
+  cornerY: number;
+  outward: Edge;
+};
+
 export type Design = {
   version: 1;
   meta: DesignMeta;
   cubes: CubeKey[];
+  fenders: Fender[];
 };
 
 export function toKey(x: number, y: number): CubeKey {

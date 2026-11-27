@@ -1,4 +1,4 @@
-import type { Design, ExposedEdges } from "@/lib/dock/types";
+import type { Design, Edge, Fender, FenderType, ExposedEdges } from "@/lib/dock/types";
 import { fromKey } from "@/lib/dock/types";
 import { getBounds, getDimensions } from "@/lib/dock/design";
 import { getFourWayIntersections } from "@/lib/dock/adjacency";
@@ -14,9 +14,17 @@ export type RenderOptions = {
     to: { x: number; y: number };
     mode: "add" | "remove";
   } | null;
+  fenderPreview?: {
+    cornerX: number;
+    cornerY: number;
+    outward: Edge;
+    type: FenderType;
+  } | null;
   disconnected?: boolean;
   cubeImage?: HTMLImageElement | null;
   pinImage?: HTMLImageElement | null;
+  fenderShortImage?: HTMLImageElement | null;
+  fenderLongImage?: HTMLImageElement | null;
 };
 
 // Center pin is drawn on top of the merged lugs at each 4-way intersection.
@@ -49,14 +57,24 @@ export function renderDesign(
   height: number,
   opts: RenderOptions,
 ): void {
-  const { viewport, design, exposedEdges, hover, drag, disconnected } = opts;
+  const { viewport, design, hover, drag, fenderPreview, disconnected } = opts;
   ctx.save();
   ctx.clearRect(0, 0, width, height);
 
   drawBackground(ctx, width, height);
   drawGrid(ctx, width, height, viewport);
   drawCubes(ctx, viewport, design, opts.cubeImage);
+  drawFenders(ctx, viewport, design, opts.fenderShortImage, opts.fenderLongImage);
   drawCenterPins(ctx, viewport, design, opts.pinImage);
+  if (fenderPreview) {
+    drawFenderPreview(
+      ctx,
+      viewport,
+      fenderPreview,
+      opts.fenderShortImage,
+      opts.fenderLongImage,
+    );
+  }
   if (drag) drawDragPreview(ctx, viewport, drag);
   if (hover && !drag) drawHover(ctx, viewport, hover);
   drawDimensions(ctx, viewport, design);
@@ -159,6 +177,136 @@ function drawCubes(
     ctx.fillRect(px, py, s, s);
     ctx.strokeRect(Math.round(px) + 0.5, Math.round(py) + 0.5, s, s);
   }
+}
+
+// Fender depth (perpendicular to the dock edge) as a fraction of cell size.
+const FENDER_DEPTH_FRACTION = 0.42;
+// Long fender width — derived so its two PNG lugs land exactly 1 world cell
+// apart at the grid corners. The long PNG (fender_long.png, 866×288) has
+// its lug centers at ~27% and ~73% of the image width, i.e. 46% apart. To
+// map 46% of the draw width to 1 cell:  drawWidth = 1 / 0.46 ≈ 2.17 cells.
+const LONG_FENDER_WIDTH_FRACTION = 2.17;
+// Short fender width — close to half the long-fender width so a short looks
+// like "half of a long" visually, but capped at 1.0 cell so two adjacent
+// shorts don't overlap (long/2 = 1.085 which would overlap by ~0.08 cell).
+const SHORT_FENDER_WIDTH_FRACTION = 1.0;
+// How far each fender's lug sinks visually into the cube's corner-lug area.
+// Short and long PNGs have different lug-tab proportions (short's tab is
+// taller relative to its body than long's), so they need separate insets to
+// end up looking equally "attached" to the dock.
+const SHORT_FENDER_INSET_FRACTION = 0.18;
+const LONG_FENDER_INSET_FRACTION = 0.13;
+
+// Fender is drawn as a rectangle `longDim × shortDim` centered at (cx, cy)
+// in screen space, rotated so the PNG's lug side faces the dock.
+//   N outward → body above dock, lug at bottom of PNG → rotate π
+//   S outward → body below, lug at top of PNG       → no rotation
+//   E outward → body right, lug at left of PNG      → rotate -π/2
+//   W outward → body left, lug at right of PNG      → rotate +π/2
+// longDim always runs along the dock edge, shortDim is perpendicular.
+function fenderCenterAndRotation(
+  v: Viewport,
+  f: { cornerX: number; cornerY: number; outward: Edge; type: FenderType },
+): { cx: number; cy: number; longDim: number; shortDim: number; rot: number } {
+  const s = cellSize(v);
+  const depth = s * FENDER_DEPTH_FRACTION;
+  const inset =
+    s *
+    (f.type === "long"
+      ? LONG_FENDER_INSET_FRACTION
+      : SHORT_FENDER_INSET_FRACTION);
+  // Short body: narrower than 1 cell so adjacent shorts leave a gap.
+  // Long body: 2 cells (two lugs 1 cell apart; body extends 0.5 beyond each).
+  const widthCells =
+    f.type === "long" ? LONG_FENDER_WIDTH_FRACTION : SHORT_FENDER_WIDTH_FRACTION;
+  const longDim = widthCells * s;
+  const shortDim = depth;
+
+  // The body's along-edge midpoint in world: for short, just the corner;
+  // for long, halfway between the two lugs (which are 1 cell apart).
+  const alongShift = f.type === "long" ? 0.5 : 0;
+
+  const cornerPxX = f.cornerX * s + v.panX;
+  const cornerPxY = f.cornerY * s + v.panY;
+
+  switch (f.outward) {
+    case "S":
+      return {
+        cx: cornerPxX + alongShift * s,
+        cy: cornerPxY + depth / 2 - inset,
+        longDim,
+        shortDim,
+        rot: 0,
+      };
+    case "N":
+      return {
+        cx: cornerPxX + alongShift * s,
+        cy: cornerPxY - depth / 2 + inset,
+        longDim,
+        shortDim,
+        rot: Math.PI,
+      };
+    case "E":
+      return {
+        cx: cornerPxX + depth / 2 - inset,
+        cy: cornerPxY + alongShift * s,
+        longDim,
+        shortDim,
+        rot: -Math.PI / 2,
+      };
+    case "W":
+      return {
+        cx: cornerPxX - depth / 2 + inset,
+        cy: cornerPxY + alongShift * s,
+        longDim,
+        shortDim,
+        rot: Math.PI / 2,
+      };
+  }
+}
+
+function drawFenders(
+  ctx: CanvasRenderingContext2D,
+  v: Viewport,
+  design: Design,
+  shortImg?: HTMLImageElement | null,
+  longImg?: HTMLImageElement | null,
+) {
+  for (const f of design.fenders) {
+    const img = f.type === "long" ? longImg : shortImg;
+    if (!img) continue;
+    const { cx, cy, longDim, shortDim, rot } = fenderCenterAndRotation(v, f);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+    ctx.drawImage(img, -longDim / 2, -shortDim / 2, longDim, shortDim);
+    ctx.restore();
+  }
+}
+
+function drawFenderPreview(
+  ctx: CanvasRenderingContext2D,
+  v: Viewport,
+  preview: { cornerX: number; cornerY: number; outward: Edge; type: FenderType },
+  shortImg?: HTMLImageElement | null,
+  longImg?: HTMLImageElement | null,
+) {
+  const img = preview.type === "long" ? longImg : shortImg;
+  if (!img) return;
+  const f: Fender = {
+    id: "preview",
+    type: preview.type,
+    cornerX: preview.cornerX,
+    cornerY: preview.cornerY,
+    outward: preview.outward,
+  };
+  const { cx, cy, longDim, shortDim, rot } = fenderCenterAndRotation(v, f);
+  ctx.save();
+  ctx.globalAlpha = 0.55;
+  ctx.translate(cx, cy);
+  ctx.rotate(rot);
+  ctx.drawImage(img, -longDim / 2, -shortDim / 2, longDim, shortDim);
+  ctx.restore();
 }
 
 function drawCenterPins(

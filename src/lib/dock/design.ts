@@ -1,4 +1,5 @@
 import { produce } from "immer";
+import { pruneInvalidFenders } from "./fenders";
 import {
   Bounds,
   CUBE_SIZE_MM,
@@ -19,7 +20,7 @@ export function createEmptyDesign(name = "Untitled dock"): Design {
     createdAt: now,
     updatedAt: now,
   };
-  return { version: 1, meta, cubes: [] };
+  return { version: 1, meta, cubes: [], fenders: [] };
 }
 
 export function hasCube(design: Design, x: number, y: number): boolean {
@@ -29,20 +30,22 @@ export function hasCube(design: Design, x: number, y: number): boolean {
 export function addCube(design: Design, x: number, y: number): Design {
   const key = toKey(x, y);
   if (design.cubes.includes(key)) return design;
-  return produce(design, (draft) => {
+  const next = produce(design, (draft) => {
     draft.cubes.push(key);
     draft.meta.updatedAt = new Date().toISOString();
   });
+  return pruneInvalidFenders(next);
 }
 
 export function removeCube(design: Design, x: number, y: number): Design {
   const key = toKey(x, y);
   const idx = design.cubes.indexOf(key);
   if (idx === -1) return design;
-  return produce(design, (draft) => {
+  const next = produce(design, (draft) => {
     draft.cubes.splice(idx, 1);
     draft.meta.updatedAt = new Date().toISOString();
   });
+  return pruneInvalidFenders(next);
 }
 
 export function addRange(
@@ -52,7 +55,7 @@ export function addRange(
 ): Design {
   const [x1, x2] = from.x <= to.x ? [from.x, to.x] : [to.x, from.x];
   const [y1, y2] = from.y <= to.y ? [from.y, to.y] : [to.y, from.y];
-  return produce(design, (draft) => {
+  const next = produce(design, (draft) => {
     const existing = new Set(draft.cubes);
     for (let x = x1; x <= x2; x++) {
       for (let y = y1; y <= y2; y++) {
@@ -65,6 +68,7 @@ export function addRange(
     }
     draft.meta.updatedAt = new Date().toISOString();
   });
+  return pruneInvalidFenders(next);
 }
 
 export function removeRange(
@@ -78,10 +82,11 @@ export function removeRange(
   for (let x = x1; x <= x2; x++) {
     for (let y = y1; y <= y2; y++) kill.add(toKey(x, y));
   }
-  return produce(design, (draft) => {
+  const next = produce(design, (draft) => {
     draft.cubes = draft.cubes.filter((k) => !kill.has(k));
     draft.meta.updatedAt = new Date().toISOString();
   });
+  return pruneInvalidFenders(next);
 }
 
 export function getBounds(design: Design): Bounds | null {

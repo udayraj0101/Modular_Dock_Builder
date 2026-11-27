@@ -2,14 +2,15 @@
 
 import { useState } from "react";
 import { useDesign } from "@/lib/hooks/useDesign";
-import { DockCanvas, type ToolMode } from "./DockCanvas";
+import { DockCanvas, type PlacementTool } from "./DockCanvas";
 import { Dock3DView } from "./Dock3DView";
 import { InfoPanel } from "./InfoPanel";
+import { Sidebar } from "./Sidebar";
 import { Toolbar } from "./Toolbar";
 
 export function DockBuilder() {
   const api = useDesign();
-  const [tool, setTool] = useState<ToolMode>("add");
+  const [tool, setTool] = useState<PlacementTool>({ kind: "place-float" });
   const [view, setView] = useState<"2d" | "3d">("2d");
 
   return (
@@ -31,7 +32,8 @@ export function DockBuilder() {
           onViewChange={setView}
         />
       </div>
-      <main className="grid flex-1 min-h-0 grid-cols-1 md:grid-cols-[minmax(0,1fr)_320px]">
+      <main className="grid flex-1 min-h-0 grid-cols-[auto_minmax(0,1fr)_320px]">
+        <Sidebar tool={tool} onToolChange={setTool} />
         <div className="relative min-h-0 min-w-0">
           <div
             className="absolute inset-0"

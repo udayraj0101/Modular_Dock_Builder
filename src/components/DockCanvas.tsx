@@ -3,26 +3,37 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { UseDesignReturn } from "@/lib/hooks/useDesign";
 import { renderDesign } from "@/lib/canvas/renderDesign";
+import { cellSize } from "@/lib/canvas/viewport";
 import {
   DEFAULT_VIEWPORT,
   screenToGrid,
   zoomAt,
   type Viewport,
 } from "@/lib/canvas/viewport";
+import { findFenderNear, findSnapTarget } from "@/lib/dock/fenders";
+import type { Edge, FenderType } from "@/lib/dock/types";
 
 const PAN_THRESHOLD_PX = 3;
 
-export type ToolMode = "add" | "remove";
+// What the next left-click will do. Floats can be click-dragged over a range;
+// fenders snap to the nearest exposed outer edge; remove deletes a cube
+// (or fender if clicked on one).
+export type PlacementTool =
+  | { kind: "place-float" }
+  | { kind: "place-fender"; fenderType: FenderType }
+  | { kind: "remove" };
+
+type DragMode = "add" | "remove";
 
 type Props = {
   api: UseDesignReturn;
-  tool: ToolMode;
+  tool: PlacementTool;
 };
 
 type DragState = {
   startGrid: { x: number; y: number };
   currentGrid: { x: number; y: number };
-  mode: ToolMode;
+  mode: DragMode;
   moved: boolean;
 };
 
@@ -47,13 +58,21 @@ export function DockCanvas({ api, tool }: Props) {
   const [hover, setHover] = useState<{
     x: number;
     y: number;
-    mode: ToolMode;
+    mode: DragMode;
+  } | null>(null);
+  const [fenderSnap, setFenderSnap] = useState<{
+    cornerX: number;
+    cornerY: number;
+    outward: Edge;
+    type: FenderType;
   } | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
   const [pan, setPan] = useState<PanState | null>(null);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [cubeImage, setCubeImage] = useState<HTMLImageElement | null>(null);
   const [pinImage, setPinImage] = useState<HTMLImageElement | null>(null);
+  const [fenderShortImage, setFenderShortImage] = useState<HTMLImageElement | null>(null);
+  const [fenderLongImage, setFenderLongImage] = useState<HTMLImageElement | null>(null);
 
   useEffect(() => {
     const img = new Image();
@@ -66,6 +85,23 @@ export function DockCanvas({ api, tool }: Props) {
     img.src = "/assets/center_pin.png";
     img.onload = () => setPinImage(img);
   }, []);
+
+  useEffect(() => {
+    const img = new Image();
+    img.src = "/assets/fender_short.png";
+    img.onload = () => setFenderShortImage(img);
+  }, []);
+
+  useEffect(() => {
+    const img = new Image();
+    img.src = "/assets/fender_long.png";
+    img.onload = () => setFenderLongImage(img);
+  }, []);
+
+  // Reset fender preview whenever the user switches away from a fender tool.
+  useEffect(() => {
+    if (tool.kind !== "place-fender") setFenderSnap(null);
+  }, [tool]);
 
   const disconnected = api.issues.some((i) => i.code === "disconnected");
 
@@ -107,11 +143,26 @@ export function DockCanvas({ api, tool }: Props) {
       drag: drag
         ? { from: drag.startGrid, to: drag.currentGrid, mode: drag.mode }
         : null,
+      fenderPreview: fenderSnap,
       disconnected,
       cubeImage,
       pinImage,
+      fenderShortImage,
+      fenderLongImage,
     });
-  }, [viewport, api.design, api.exposedEdges, hover, drag, disconnected, cubeImage, pinImage]);
+  }, [
+    viewport,
+    api.design,
+    api.exposedEdges,
+    hover,
+    drag,
+    fenderSnap,
+    disconnected,
+    cubeImage,
+    pinImage,
+    fenderShortImage,
+    fenderLongImage,
+  ]);
 
   // Space-bar toggles pan mode.
   useEffect(() => {
@@ -144,13 +195,26 @@ export function DockCanvas({ api, tool }: Props) {
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   }, []);
 
+  // Fractional grid coords for snap math (floor() loses sub-cell precision
+  // which is exactly what fender snap needs).
+  const screenToGridFraction = useCallback(
+    (sx: number, sy: number) => {
+      const s = cellSize(viewport);
+      return {
+        gx: (sx - viewport.panX) / s,
+        gy: (sy - viewport.panY) / s,
+      };
+    },
+    [viewport],
+  );
+
   const onPointerDown = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
       const local = getLocal(e);
       e.currentTarget.setPointerCapture(e.pointerId);
 
       // Pan gesture: space+drag, middle mouse, or right-click drag.
-      // Right-click without moving still removes that cube on release.
+      // Right-click without moving still removes that cube/fender on release.
       const isRightClick = e.button === 2;
       if (spaceHeld || e.button === 1 || isRightClick) {
         const grid = screenToGrid(viewport, local.x, local.y);
@@ -164,16 +228,30 @@ export function DockCanvas({ api, tool }: Props) {
         return;
       }
 
-      // Left-click: start a place/remove drag using the current tool mode.
+      // Left-click on a fender tool: place at current snap and exit — no drag.
+      if (tool.kind === "place-fender") {
+        if (fenderSnap) {
+          api.addFender(
+            tool.fenderType,
+            fenderSnap.cornerX,
+            fenderSnap.cornerY,
+            fenderSnap.outward,
+          );
+        }
+        return;
+      }
+
+      // Left-click for place-float / remove: start a drag over cells.
       const grid = screenToGrid(viewport, local.x, local.y);
+      const dragMode: DragMode = tool.kind === "remove" ? "remove" : "add";
       setDrag({
         startGrid: grid,
         currentGrid: grid,
-        mode: tool,
+        mode: dragMode,
         moved: false,
       });
     },
-    [getLocal, spaceHeld, tool, viewport],
+    [api, fenderSnap, getLocal, spaceHeld, tool, viewport],
   );
 
   const onPointerMove = useCallback(
@@ -192,8 +270,8 @@ export function DockCanvas({ api, tool }: Props) {
         }
         return;
       }
-      const grid = screenToGrid(viewport, local.x, local.y);
       if (drag) {
+        const grid = screenToGrid(viewport, local.x, local.y);
         setDrag((d) =>
           d
             ? {
@@ -206,13 +284,25 @@ export function DockCanvas({ api, tool }: Props) {
               }
             : null,
         );
-      } else if (!spaceHeld) {
-        setHover({ x: grid.x, y: grid.y, mode: tool });
-      } else {
-        setHover(null);
+        return;
       }
+      if (spaceHeld) {
+        setHover(null);
+        setFenderSnap(null);
+        return;
+      }
+      if (tool.kind === "place-fender") {
+        const { gx, gy } = screenToGridFraction(local.x, local.y);
+        const hit = findSnapTarget(api.design, gx, gy, tool.fenderType);
+        setFenderSnap(hit ? { ...hit, type: tool.fenderType } : null);
+        setHover(null);
+        return;
+      }
+      const grid = screenToGrid(viewport, local.x, local.y);
+      const hoverMode: DragMode = tool.kind === "remove" ? "remove" : "add";
+      setHover({ x: grid.x, y: grid.y, mode: hoverMode });
     },
-    [drag, getLocal, pan, spaceHeld, tool, viewport],
+    [api.design, drag, getLocal, pan, screenToGridFraction, spaceHeld, tool, viewport],
   );
 
   const onPointerUp = useCallback(
@@ -221,9 +311,17 @@ export function DockCanvas({ api, tool }: Props) {
         e.currentTarget.releasePointerCapture(e.pointerId);
       }
       if (pan) {
-        // Right-click with no movement acts as a single-cell remove.
+        // Right-click with no movement removes a fender under the cursor
+        // first, falling back to removing the cube at that cell.
         if (pan.pendingRemoveGrid && !pan.moved) {
-          api.removeCube(pan.pendingRemoveGrid.x, pan.pendingRemoveGrid.y);
+          const grid = pan.pendingRemoveGrid;
+          const { gx, gy } = screenToGridFraction(pan.startX, pan.startY);
+          const existingFender = findFenderNear(api.design, gx, gy, 0.5);
+          if (existingFender) {
+            api.removeFender(existingFender.id);
+          } else {
+            api.removeCube(grid.x, grid.y);
+          }
         }
         setPan(null);
         return;
@@ -241,11 +339,12 @@ export function DockCanvas({ api, tool }: Props) {
         setDrag(null);
       }
     },
-    [api, drag, pan],
+    [api, drag, pan, screenToGridFraction],
   );
 
   const onPointerLeave = useCallback(() => {
     setHover(null);
+    setFenderSnap(null);
   }, []);
 
   // Native, non-passive wheel listener — React's synthetic onWheel is passive
@@ -298,9 +397,11 @@ export function DockCanvas({ api, tool }: Props) {
   const cursor =
     (pan && pan.moved) || spaceHeld
       ? "grabbing"
-      : tool === "add"
+      : tool.kind === "place-float"
         ? "crosshair"
-        : "cell";
+        : tool.kind === "place-fender"
+          ? "copy"
+          : "cell";
 
   return (
     <div
