@@ -180,7 +180,14 @@ function drawCubes(
 }
 
 // Fender depth (perpendicular to the dock edge) as a fraction of cell size.
-const FENDER_DEPTH_FRACTION = 0.42;
+// Short and long need different depths because their PNGs have different
+// native aspect ratios — short is 2:1 (close to the render aspect), long is
+// 3:1 but has to span 2.17 cells to put its lugs at adjacent grid corners.
+// If we drew the long at the same depth as the short, the PNG would stretch
+// horizontally ~70% and distort the lug shapes. 0.55 halves that stretch
+// at the cost of making the long slightly deeper than the short.
+const SHORT_FENDER_DEPTH_FRACTION = 0.42;
+const LONG_FENDER_DEPTH_FRACTION = 0.55;
 // Long fender width — derived so its two PNG lugs land exactly 1 world cell
 // apart at the grid corners. The long PNG (fender_long.png, 866×288) has
 // its lug centers at ~27% and ~73% of the image width, i.e. 46% apart. To
@@ -194,7 +201,7 @@ const SHORT_FENDER_WIDTH_FRACTION = 1.0;
 // Short and long PNGs have different lug-tab proportions (short's tab is
 // taller relative to its body than long's), so they need separate insets to
 // end up looking equally "attached" to the dock.
-const SHORT_FENDER_INSET_FRACTION = 0.18;
+const SHORT_FENDER_INSET_FRACTION = 0.12;
 const LONG_FENDER_INSET_FRACTION = 0.13;
 
 // Fender is drawn as a rectangle `longDim × shortDim` centered at (cx, cy)
@@ -209,7 +216,11 @@ function fenderCenterAndRotation(
   f: { cornerX: number; cornerY: number; outward: Edge; type: FenderType },
 ): { cx: number; cy: number; longDim: number; shortDim: number; rot: number } {
   const s = cellSize(v);
-  const depth = s * FENDER_DEPTH_FRACTION;
+  const depth =
+    s *
+    (f.type === "long"
+      ? LONG_FENDER_DEPTH_FRACTION
+      : SHORT_FENDER_DEPTH_FRACTION);
   const inset =
     s *
     (f.type === "long"
