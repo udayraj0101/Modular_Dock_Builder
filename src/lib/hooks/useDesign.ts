@@ -12,7 +12,17 @@ import {
   addFender as addFenderFn,
   removeFenderById as removeFenderByIdFn,
 } from "@/lib/dock/fenders";
-import type { CubeType, Edge, FenderType } from "@/lib/dock/types";
+import {
+  addRectangle as addRectangleFn,
+  removeRectangleById as removeRectangleByIdFn,
+} from "@/lib/dock/rectangles";
+import type {
+  CubeType,
+  Edge,
+  FenderType,
+  RectOrientation,
+  RectType,
+} from "@/lib/dock/types";
 import { getDimensions } from "@/lib/dock/design";
 import { getExposedEdges } from "@/lib/dock/adjacency";
 import { validate } from "@/lib/dock/connectivity";
@@ -97,6 +107,17 @@ export function useDesign(options: Options = {}) {
 
   const removeFender = useCallback(
     (id: string) => commit(removeFenderByIdFn(design, id)),
+    [commit, design],
+  );
+
+  const addRectangle = useCallback(
+    (type: RectType, x: number, y: number, orientation: RectOrientation) =>
+      commit(addRectangleFn(design, type, x, y, orientation)),
+    [commit, design],
+  );
+
+  const removeRectangle = useCallback(
+    (id: string) => commit(removeRectangleByIdFn(design, id)),
     [commit, design],
   );
 
@@ -194,6 +215,8 @@ export function useDesign(options: Options = {}) {
     removeRange,
     addFender,
     removeFender,
+    addRectangle,
+    removeRectangle,
     undo: undoAction,
     redo: redoAction,
     reset,

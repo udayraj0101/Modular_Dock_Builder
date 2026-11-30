@@ -48,6 +48,32 @@ const CATEGORIES: Category[] = [
         image: "/assets/float_ramp_v.png",
         tool: { kind: "place-float", floatType: "ramp-v" },
       },
+      {
+        id: "float-u",
+        name: "U float",
+        image: "/assets/float_u.png",
+        tool: { kind: "place-rectangle", rectType: "u", orientation: "horizontal" },
+      },
+      {
+        id: "float-low-u-roller",
+        name: "Low U float (with roller)",
+        image: "/assets/float_low_u_roller.png",
+        tool: {
+          kind: "place-rectangle",
+          rectType: "low-u-roller",
+          orientation: "horizontal",
+        },
+      },
+      {
+        id: "float-high-u",
+        name: "High U float",
+        image: "/assets/float_high_u.png",
+        tool: {
+          kind: "place-rectangle",
+          rectType: "high-u",
+          orientation: "horizontal",
+        },
+      },
     ],
   },
   {
@@ -175,6 +201,11 @@ function isSameTool(a: PlacementTool, b: PlacementTool): boolean {
   }
   if (a.kind === "place-float" && b.kind === "place-float") {
     return a.floatType === b.floatType;
+  }
+  // Orientation is user-toggled with the R key, so match on type only —
+  // selecting the same rectangle item shouldn't toggle on its own.
+  if (a.kind === "place-rectangle" && b.kind === "place-rectangle") {
+    return a.rectType === b.rectType;
   }
   return true;
 }

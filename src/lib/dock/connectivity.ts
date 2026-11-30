@@ -1,3 +1,4 @@
+import { occupiedCellKeys } from "./occupancy";
 import { CubeKey, Design, fromKey, toKey } from "./types";
 
 const OFFSETS = [
@@ -7,8 +8,10 @@ const OFFSETS = [
   { dx: -1, dy: 0 },
 ];
 
+// Walk every occupied cell (cubes + rectangle cells) via flood-fill. Returns
+// one component per connected island.
 export function getConnectedComponents(design: Design): CubeKey[][] {
-  const remaining = new Set(design.cubes);
+  const remaining = occupiedCellKeys(design);
   const components: CubeKey[][] = [];
 
   while (remaining.size > 0) {
@@ -35,7 +38,8 @@ export function getConnectedComponents(design: Design): CubeKey[][] {
 }
 
 export function isConnected(design: Design): boolean {
-  if (design.cubes.length <= 1) return true;
+  const total = design.cubes.length + design.rectangles.length;
+  if (total <= 1) return true;
   return getConnectedComponents(design).length === 1;
 }
 
@@ -45,7 +49,7 @@ export type ValidationIssue =
 
 export function validate(design: Design): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
-  if (design.cubes.length === 0) {
+  if (design.cubes.length === 0 && design.rectangles.length === 0) {
     issues.push({ code: "empty" });
     return issues;
   }

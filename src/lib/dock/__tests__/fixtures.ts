@@ -29,6 +29,7 @@ export function fixtureLShape(): Design {
     },
     cubes: [...cubes] as Design["cubes"],
     cubeTypes: {},
+    rectangles: [],
     fenders: [],
   };
 }
@@ -53,6 +54,7 @@ export function fixtureFinger(): Design {
     },
     cubes: [...cubes] as Design["cubes"],
     cubeTypes: {},
+    rectangles: [],
     fenders: [],
   };
 }

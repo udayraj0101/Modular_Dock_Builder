@@ -40,6 +40,27 @@ export type DesignMeta = {
 //   ramp-v:   MD-F-VR,  500×500×345
 export type CubeType = "standard" | "v" | "ramp-v";
 
+// Rectangular U-float variants — all occupy a 2×1 (or 1×2 when rotated)
+// footprint of 500 mm cells (physically 1000×500 mm). They differ only in
+// the art and BOM code.
+//   u:            MD-F-U,   1000×500×400
+//   low-u-roller: MD-F-ULR, 1000×500×300
+//   high-u:       MD-F-UH,  1000×500×400
+export type RectType = "u" | "low-u-roller" | "high-u";
+
+export type RectOrientation = "horizontal" | "vertical"; // 2×1 vs 1×2
+
+// A rectangle anchored at its top-left cell (x, y). Horizontal spans cells
+// (x, y) and (x+1, y); vertical spans (x, y) and (x, y+1). No other rect or
+// cube may share either cell.
+export type Rectangle = {
+  id: string;
+  type: RectType;
+  x: number;
+  y: number;
+  orientation: RectOrientation;
+};
+
 export type FenderType = "short" | "long";
 
 // A fender's lug attaches to a GRID CORNER on the outer perimeter of the
@@ -62,6 +83,7 @@ export type Design = {
   // Sparse map of non-default cube types. A missing key means "standard" —
   // keeps the JSON small and old saved designs (pre-cubeTypes) parse cleanly.
   cubeTypes?: Partial<Record<CubeKey, CubeType>>;
+  rectangles: Rectangle[];
   fenders: Fender[];
 };
 

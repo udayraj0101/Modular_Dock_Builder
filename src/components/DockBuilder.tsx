@@ -43,7 +43,7 @@ export function DockBuilder() {
             style={{ visibility: view === "2d" ? "visible" : "hidden" }}
             aria-hidden={view !== "2d"}
           >
-            <DockCanvas api={api} tool={tool} />
+            <DockCanvas api={api} tool={tool} onToolChange={setTool} />
           </div>
           <div
             className="absolute inset-0"

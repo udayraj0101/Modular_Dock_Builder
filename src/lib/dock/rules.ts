@@ -1,4 +1,4 @@
-import type { CubeType, Design } from "./types";
+import type { CubeType, Design, RectType } from "./types";
 import {
   countExposedEdges,
   countFourWayIntersections,
@@ -12,10 +12,12 @@ export type BomLine = {
 };
 
 export type FloatCountsByType = Record<CubeType, number>;
+export type RectCountsByType = Record<RectType, number>;
 
 export type BomResult = {
   cubeCount: number;
   cubeCountsByType: FloatCountsByType;
+  rectCountsByType: RectCountsByType;
   internalConnections: number;
   exposedEdges: number;
   fourWayIntersections: number;
@@ -28,6 +30,7 @@ export type BomRules = {
   computeLines: (input: {
     cubeCount: number;
     cubeCountsByType: FloatCountsByType;
+    rectCountsByType: RectCountsByType;
     internalConnections: number;
     exposedEdges: number;
     fourWayIntersections: number;
@@ -37,16 +40,23 @@ export type BomRules = {
 };
 
 // Client-supplied codes (from the 2D Assets sheet) for each float variant.
-// Order defines BOM line order — standard first, then variants.
+// Order defines BOM line order — squares first, then U-rectangles.
 const FLOAT_LINES: Array<{ type: CubeType; code: string; label: string }> = [
   { type: "standard", code: "MD-F-STD", label: "Standard float (500×500×400)" },
   { type: "v", code: "MD-F-V", label: "V float (500×500×345)" },
   { type: "ramp-v", code: "MD-F-VR", label: "Ramp V float (500×500×345)" },
 ];
 
+const RECT_LINES: Array<{ type: RectType; code: string; label: string }> = [
+  { type: "u", code: "MD-F-U", label: "U float (1000×500×400)" },
+  { type: "low-u-roller", code: "MD-F-ULR", label: "Low U float with roller (1000×500×300)" },
+  { type: "high-u", code: "MD-F-UH", label: "High U float (1000×500×400)" },
+];
+
 export const placeholderRules: BomRules = {
   computeLines: ({
     cubeCountsByType,
+    rectCountsByType,
     internalConnections,
     exposedEdges,
     fourWayIntersections,
@@ -56,6 +66,10 @@ export const placeholderRules: BomRules = {
     const lines: BomLine[] = [];
     for (const { type, code, label } of FLOAT_LINES) {
       const qty = cubeCountsByType[type];
+      if (qty > 0) lines.push({ code, label, quantity: qty });
+    }
+    for (const { type, code, label } of RECT_LINES) {
+      const qty = rectCountsByType[type];
       if (qty > 0) lines.push({ code, label, quantity: qty });
     }
     lines.push(
@@ -95,9 +109,16 @@ function countCubesByType(design: Design): FloatCountsByType {
   return counts;
 }
 
+function countRectsByType(design: Design): RectCountsByType {
+  const counts: RectCountsByType = { u: 0, "low-u-roller": 0, "high-u": 0 };
+  for (const r of design.rectangles) counts[r.type] += 1;
+  return counts;
+}
+
 export function computeBom(design: Design, rules: BomRules = placeholderRules): BomResult {
   const cubeCount = design.cubes.length;
   const cubeCountsByType = countCubesByType(design);
+  const rectCountsByType = countRectsByType(design);
   const internalConnections = countInternalConnections(design);
   const exposedEdges = countExposedEdges(design);
   const fourWayIntersections = countFourWayIntersections(design);
@@ -110,6 +131,7 @@ export function computeBom(design: Design, rules: BomRules = placeholderRules): 
   return {
     cubeCount,
     cubeCountsByType,
+    rectCountsByType,
     internalConnections,
     exposedEdges,
     fourWayIntersections,
@@ -118,6 +140,7 @@ export function computeBom(design: Design, rules: BomRules = placeholderRules): 
     lines: rules.computeLines({
       cubeCount,
       cubeCountsByType,
+      rectCountsByType,
       internalConnections,
       exposedEdges,
       fourWayIntersections,

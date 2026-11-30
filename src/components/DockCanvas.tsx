@@ -11,16 +11,28 @@ import {
   type Viewport,
 } from "@/lib/canvas/viewport";
 import { findFenderNear, findSnapTarget } from "@/lib/dock/fenders";
-import type { CubeType, Edge, FenderType } from "@/lib/dock/types";
+import {
+  canPlaceRectangle,
+  findRectangleAtCell,
+} from "@/lib/dock/rectangles";
+import type {
+  CubeType,
+  Edge,
+  FenderType,
+  RectOrientation,
+  RectType,
+} from "@/lib/dock/types";
 
 const PAN_THRESHOLD_PX = 3;
 
 // What the next left-click will do. Floats can be click-dragged over a range;
-// fenders snap to the nearest exposed outer edge; remove deletes a cube
-// (or fender if clicked on one).
+// fenders snap to the nearest exposed outer edge; rectangles place a 2-cell
+// U-float at the cursor cell (R rotates orientation); remove deletes a cube,
+// fender, or rectangle depending on what's under the cursor.
 export type PlacementTool =
   | { kind: "place-float"; floatType: CubeType }
   | { kind: "place-fender"; fenderType: FenderType }
+  | { kind: "place-rectangle"; rectType: RectType; orientation: RectOrientation }
   | { kind: "remove" };
 
 type DragMode = "add" | "remove";
@@ -28,6 +40,7 @@ type DragMode = "add" | "remove";
 type Props = {
   api: UseDesignReturn;
   tool: PlacementTool;
+  onToolChange: (t: PlacementTool) => void;
 };
 
 type DragState = {
@@ -47,7 +60,7 @@ type PanState = {
   pendingRemoveGrid: { x: number; y: number } | null;
 };
 
-export function DockCanvas({ api, tool }: Props) {
+export function DockCanvas({ api, tool, onToolChange }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState<Viewport>(() => ({
@@ -66,12 +79,22 @@ export function DockCanvas({ api, tool }: Props) {
     outward: Edge;
     type: FenderType;
   } | null>(null);
+  const [rectPreview, setRectPreview] = useState<{
+    x: number;
+    y: number;
+    orientation: RectOrientation;
+    type: RectType;
+    valid: boolean;
+  } | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
   const [pan, setPan] = useState<PanState | null>(null);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [cubeImage, setCubeImage] = useState<HTMLImageElement | null>(null);
   const [vImage, setVImage] = useState<HTMLImageElement | null>(null);
   const [rampVImage, setRampVImage] = useState<HTMLImageElement | null>(null);
+  const [uImage, setUImage] = useState<HTMLImageElement | null>(null);
+  const [lowURollerImage, setLowURollerImage] = useState<HTMLImageElement | null>(null);
+  const [highUImage, setHighUImage] = useState<HTMLImageElement | null>(null);
   const [pinImage, setPinImage] = useState<HTMLImageElement | null>(null);
   const [fenderShortImage, setFenderShortImage] = useState<HTMLImageElement | null>(null);
   const [fenderLongImage, setFenderLongImage] = useState<HTMLImageElement | null>(null);
@@ -96,6 +119,24 @@ export function DockCanvas({ api, tool }: Props) {
 
   useEffect(() => {
     const img = new Image();
+    img.src = "/assets/float_u.png";
+    img.onload = () => setUImage(img);
+  }, []);
+
+  useEffect(() => {
+    const img = new Image();
+    img.src = "/assets/float_low_u_roller.png";
+    img.onload = () => setLowURollerImage(img);
+  }, []);
+
+  useEffect(() => {
+    const img = new Image();
+    img.src = "/assets/float_high_u.png";
+    img.onload = () => setHighUImage(img);
+  }, []);
+
+  useEffect(() => {
+    const img = new Image();
     img.src = "/assets/center_pin.png";
     img.onload = () => setPinImage(img);
   }, []);
@@ -112,9 +153,10 @@ export function DockCanvas({ api, tool }: Props) {
     img.onload = () => setFenderLongImage(img);
   }, []);
 
-  // Reset fender preview whenever the user switches away from a fender tool.
+  // Reset previews whenever the user switches tool kind.
   useEffect(() => {
     if (tool.kind !== "place-fender") setFenderSnap(null);
+    if (tool.kind !== "place-rectangle") setRectPreview(null);
   }, [tool]);
 
   const disconnected = api.issues.some((i) => i.code === "disconnected");
@@ -158,12 +200,18 @@ export function DockCanvas({ api, tool }: Props) {
         ? { from: drag.startGrid, to: drag.currentGrid, mode: drag.mode }
         : null,
       fenderPreview: fenderSnap,
+      rectanglePreview: rectPreview,
       disconnected,
       cubeImage,
       cubeImages: {
         standard: cubeImage,
         v: vImage,
         "ramp-v": rampVImage,
+      },
+      rectangleImages: {
+        u: uImage,
+        "low-u-roller": lowURollerImage,
+        "high-u": highUImage,
       },
       pinImage,
       fenderShortImage,
@@ -176,10 +224,14 @@ export function DockCanvas({ api, tool }: Props) {
     hover,
     drag,
     fenderSnap,
+    rectPreview,
     disconnected,
     cubeImage,
     vImage,
     rampVImage,
+    uImage,
+    lowURollerImage,
+    highUImage,
     pinImage,
     fenderShortImage,
     fenderLongImage,
@@ -210,6 +262,27 @@ export function DockCanvas({ api, tool }: Props) {
       target.removeEventListener("keyup", up);
     };
   }, []);
+
+  // R rotates a place-rectangle tool between horizontal and vertical.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const isEditable = (el: EventTarget | null): boolean => {
+      if (!(el instanceof HTMLElement)) return false;
+      const tag = el.tagName.toLowerCase();
+      return tag === "input" || tag === "textarea" || el.isContentEditable;
+    };
+    const handler = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "r" || isEditable(e.target)) return;
+      if (tool.kind !== "place-rectangle") return;
+      e.preventDefault();
+      onToolChange({
+        ...tool,
+        orientation: tool.orientation === "horizontal" ? "vertical" : "horizontal",
+      });
+    };
+    document.body.addEventListener("keydown", handler);
+    return () => document.body.removeEventListener("keydown", handler);
+  }, [tool, onToolChange]);
 
   const getLocal = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -258,6 +331,23 @@ export function DockCanvas({ api, tool }: Props) {
             fenderSnap.cornerY,
             fenderSnap.outward,
           );
+        }
+        return;
+      }
+
+      // Left-click on a rectangle tool: place at the cursor cell if valid.
+      if (tool.kind === "place-rectangle") {
+        const grid = screenToGrid(viewport, local.x, local.y);
+        if (
+          canPlaceRectangle(
+            api.design,
+            tool.rectType,
+            grid.x,
+            grid.y,
+            tool.orientation,
+          )
+        ) {
+          api.addRectangle(tool.rectType, grid.x, grid.y, tool.orientation);
         }
         return;
       }
@@ -319,6 +409,25 @@ export function DockCanvas({ api, tool }: Props) {
         setHover(null);
         return;
       }
+      if (tool.kind === "place-rectangle") {
+        const grid = screenToGrid(viewport, local.x, local.y);
+        const valid = canPlaceRectangle(
+          api.design,
+          tool.rectType,
+          grid.x,
+          grid.y,
+          tool.orientation,
+        );
+        setRectPreview({
+          x: grid.x,
+          y: grid.y,
+          orientation: tool.orientation,
+          type: tool.rectType,
+          valid,
+        });
+        setHover(null);
+        return;
+      }
       const grid = screenToGrid(viewport, local.x, local.y);
       const hoverMode: DragMode = tool.kind === "remove" ? "remove" : "add";
       setHover({ x: grid.x, y: grid.y, mode: hoverMode });
@@ -337,11 +446,17 @@ export function DockCanvas({ api, tool }: Props) {
         if (pan.pendingRemoveGrid && !pan.moved) {
           const grid = pan.pendingRemoveGrid;
           const { gx, gy } = screenToGridFraction(pan.startX, pan.startY);
+          // Priority: fender > rectangle > cube at that cell.
           const existingFender = findFenderNear(api.design, gx, gy, 0.5);
           if (existingFender) {
             api.removeFender(existingFender.id);
           } else {
-            api.removeCube(grid.x, grid.y);
+            const existingRect = findRectangleAtCell(api.design, grid.x, grid.y);
+            if (existingRect) {
+              api.removeRectangle(existingRect.id);
+            } else {
+              api.removeCube(grid.x, grid.y);
+            }
           }
         }
         setPan(null);
@@ -368,6 +483,7 @@ export function DockCanvas({ api, tool }: Props) {
   const onPointerLeave = useCallback(() => {
     setHover(null);
     setFenderSnap(null);
+    setRectPreview(null);
   }, []);
 
   // Native, non-passive wheel listener — React's synthetic onWheel is passive

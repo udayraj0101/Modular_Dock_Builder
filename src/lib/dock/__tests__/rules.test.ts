@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { computeBom, placeholderRules, type FloatCountsByType } from "../rules";
+import {
+  computeBom,
+  placeholderRules,
+  type FloatCountsByType,
+  type RectCountsByType,
+} from "../rules";
 import { fixturePontoon8x2, fixtureRect3x2 } from "./fixtures";
 
 const ZERO_COUNTS: FloatCountsByType = { standard: 0, v: 0, "ramp-v": 0 };
+const ZERO_RECTS: RectCountsByType = { u: 0, "low-u-roller": 0, "high-u": 0 };
 
 describe("BOM computation", () => {
   it("rect 3x2 placeholder BOM lines line up with cube/edge counts", () => {
@@ -33,6 +39,7 @@ describe("BOM computation", () => {
     const bom = placeholderRules.computeLines({
       cubeCount: 0,
       cubeCountsByType: ZERO_COUNTS,
+      rectCountsByType: ZERO_RECTS,
       internalConnections: 0,
       exposedEdges: 0,
       fourWayIntersections: 0,
@@ -48,6 +55,7 @@ describe("BOM computation", () => {
     const bom = placeholderRules.computeLines({
       cubeCount: 1,
       cubeCountsByType: { ...ZERO_COUNTS, standard: 1 },
+      rectCountsByType: ZERO_RECTS,
       internalConnections: 0,
       exposedEdges: 4,
       fourWayIntersections: 0,
@@ -68,6 +76,7 @@ describe("BOM computation", () => {
     const bom = placeholderRules.computeLines({
       cubeCount: 6,
       cubeCountsByType: { standard: 2, v: 3, "ramp-v": 1 },
+      rectCountsByType: ZERO_RECTS,
       internalConnections: 0,
       exposedEdges: 0,
       fourWayIntersections: 0,
@@ -78,5 +87,22 @@ describe("BOM computation", () => {
     expect(codes).toContainEqual({ code: "MD-F-STD", qty: 2 });
     expect(codes).toContainEqual({ code: "MD-F-V", qty: 3 });
     expect(codes).toContainEqual({ code: "MD-F-VR", qty: 1 });
+  });
+
+  it("counts each rectangle type on its own line (one line per rectangle, not per cell)", () => {
+    const bom = placeholderRules.computeLines({
+      cubeCount: 0,
+      cubeCountsByType: ZERO_COUNTS,
+      rectCountsByType: { u: 2, "low-u-roller": 1, "high-u": 0 },
+      internalConnections: 0,
+      exposedEdges: 0,
+      fourWayIntersections: 0,
+      shortFenders: 0,
+      longFenders: 0,
+    });
+    const codes = bom.map((l) => ({ code: l.code, qty: l.quantity }));
+    expect(codes).toContainEqual({ code: "MD-F-U", qty: 2 });
+    expect(codes).toContainEqual({ code: "MD-F-ULR", qty: 1 });
+    expect(codes.find((c) => c.code === "MD-F-UH")).toBeUndefined();
   });
 });

@@ -29,6 +29,7 @@ function empty(): Design {
     meta: { id: "tmpl", name: "template", createdAt: now, updatedAt: now },
     cubes: [],
     cubeTypes: {},
+    rectangles: [],
     fenders: [],
   };
 }

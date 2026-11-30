@@ -4,6 +4,9 @@ import type {
   Edge,
   Fender,
   FenderType,
+  RectOrientation,
+  RectType,
+  Rectangle,
   ExposedEdges,
 } from "@/lib/dock/types";
 import { fromKey } from "@/lib/dock/types";
@@ -27,10 +30,18 @@ export type RenderOptions = {
     outward: Edge;
     type: FenderType;
   } | null;
+  rectanglePreview?: {
+    x: number;
+    y: number;
+    orientation: RectOrientation;
+    type: RectType;
+    valid: boolean;
+  } | null;
   disconnected?: boolean;
   // Per-type cube art. Missing entry falls back to cubeImage (standard).
   cubeImage?: HTMLImageElement | null;
   cubeImages?: Partial<Record<CubeType, HTMLImageElement | null>>;
+  rectangleImages?: Partial<Record<RectType, HTMLImageElement | null>>;
   pinImage?: HTMLImageElement | null;
   fenderShortImage?: HTMLImageElement | null;
   fenderLongImage?: HTMLImageElement | null;
@@ -66,13 +77,22 @@ export function renderDesign(
   height: number,
   opts: RenderOptions,
 ): void {
-  const { viewport, design, hover, drag, fenderPreview, disconnected } = opts;
+  const {
+    viewport,
+    design,
+    hover,
+    drag,
+    fenderPreview,
+    rectanglePreview,
+    disconnected,
+  } = opts;
   ctx.save();
   ctx.clearRect(0, 0, width, height);
 
   drawBackground(ctx, width, height);
   drawGrid(ctx, width, height, viewport);
   drawCubes(ctx, viewport, design, opts.cubeImage, opts.cubeImages);
+  drawRectangles(ctx, viewport, design, opts.rectangleImages);
   drawFenders(ctx, viewport, design, opts.fenderShortImage, opts.fenderLongImage);
   drawCenterPins(ctx, viewport, design, opts.pinImage);
   if (fenderPreview) {
@@ -83,6 +103,9 @@ export function renderDesign(
       opts.fenderShortImage,
       opts.fenderLongImage,
     );
+  }
+  if (rectanglePreview) {
+    drawRectanglePreview(ctx, viewport, rectanglePreview, opts.rectangleImages);
   }
   if (drag) drawDragPreview(ctx, viewport, drag);
   if (hover && !drag) drawHover(ctx, viewport, hover);
@@ -343,6 +366,108 @@ function drawFenderPreview(
   ctx.rotate(rot);
   ctx.drawImage(img, -longDim / 2, -shortDim / 2, longDim, shortDim);
   ctx.restore();
+}
+
+// Rectangle overshoot — same reasoning as LUG_OVERSHOOT_BY_TYPE for cubes:
+// the PNG body ends somewhere inside the PNG; we scale out so the body fills
+// the 2-cell footprint and neighbour corner lugs overlap. These are first
+// guesses based on the PNG dimensions — tune empirically from screenshots.
+const RECT_OVERSHOOT_BY_TYPE: Record<RectType, number> = {
+  u: 0.13,
+  "low-u-roller": 0.13,
+  "high-u": 0.13,
+};
+
+// Draw one rectangle by scaling the PNG across its two-cell footprint. The
+// PNG is always drawn in its native "horizontal" orientation (long axis =
+// x axis). For `vertical` rectangles we rotate 90° around the center of the
+// 2-cell bounding box.
+function drawOneRectangle(
+  ctx: CanvasRenderingContext2D,
+  v: Viewport,
+  r: Rectangle,
+  image: HTMLImageElement,
+  alpha = 1,
+) {
+  const s = cellSize(v);
+  const overshoot = s * RECT_OVERSHOOT_BY_TYPE[r.type];
+  // Footprint in world cells: 2×1 for horizontal, 1×2 for vertical.
+  const wCells = r.orientation === "horizontal" ? 2 : 1;
+  const hCells = r.orientation === "horizontal" ? 1 : 2;
+  const footW = wCells * s + overshoot * 2;
+  const footH = hCells * s + overshoot * 2;
+  // Center of the footprint in world coords, then to screen.
+  const cx = (r.x + wCells / 2) * s + v.panX;
+  const cy = (r.y + hCells / 2) * s + v.panY;
+
+  ctx.save();
+  if (alpha !== 1) ctx.globalAlpha = alpha;
+  ctx.translate(cx, cy);
+  // PNG is authored horizontal (lugs on top edge) — for vertical we rotate
+  // 90° CW so the long axis runs down the y axis.
+  if (r.orientation === "vertical") {
+    ctx.rotate(Math.PI / 2);
+    // After rotation, swap width/height for drawImage.
+    ctx.drawImage(image, -footH / 2, -footW / 2, footH, footW);
+  } else {
+    ctx.drawImage(image, -footW / 2, -footH / 2, footW, footH);
+  }
+  ctx.restore();
+}
+
+function drawRectangles(
+  ctx: CanvasRenderingContext2D,
+  v: Viewport,
+  design: Design,
+  images?: Partial<Record<RectType, HTMLImageElement | null>>,
+) {
+  if (!images) return;
+  for (const r of design.rectangles) {
+    const img = images[r.type];
+    if (!img) continue;
+    drawOneRectangle(ctx, v, r, img);
+  }
+}
+
+function drawRectanglePreview(
+  ctx: CanvasRenderingContext2D,
+  v: Viewport,
+  preview: NonNullable<RenderOptions["rectanglePreview"]>,
+  images?: Partial<Record<RectType, HTMLImageElement | null>>,
+) {
+  const img = images?.[preview.type];
+  const s = cellSize(v);
+  const wCells = preview.orientation === "horizontal" ? 2 : 1;
+  const hCells = preview.orientation === "horizontal" ? 1 : 2;
+
+  // Validity tint: red when the spot is blocked, dim-white when OK.
+  if (!preview.valid) {
+    ctx.save();
+    ctx.fillStyle = "rgba(239, 68, 68, 0.35)";
+    ctx.strokeStyle = "#dc2626";
+    ctx.lineWidth = 2;
+    const px = preview.x * s + v.panX;
+    const py = preview.y * s + v.panY;
+    ctx.fillRect(px, py, wCells * s, hCells * s);
+    ctx.strokeRect(Math.round(px) + 0.5, Math.round(py) + 0.5, wCells * s, hCells * s);
+    ctx.restore();
+    return;
+  }
+  if (img) {
+    drawOneRectangle(
+      ctx,
+      v,
+      {
+        id: "preview",
+        type: preview.type,
+        x: preview.x,
+        y: preview.y,
+        orientation: preview.orientation,
+      },
+      img,
+      0.55,
+    );
+  }
 }
 
 function drawCenterPins(

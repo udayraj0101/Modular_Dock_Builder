@@ -1,5 +1,6 @@
 import { produce } from "immer";
 import { pruneInvalidFenders } from "./fenders";
+import { occupiedCellKeys, rectangleCells } from "./occupancy";
 import {
   Bounds,
   CUBE_SIZE_MM,
@@ -21,7 +22,23 @@ export function createEmptyDesign(name = "Untitled dock"): Design {
     createdAt: now,
     updatedAt: now,
   };
-  return { version: 1, meta, cubes: [], cubeTypes: {}, fenders: [] };
+  return {
+    version: 1,
+    meta,
+    cubes: [],
+    cubeTypes: {},
+    rectangles: [],
+    fenders: [],
+  };
+}
+
+// True when the cell is occupied by a rectangle — blocks cube placement.
+function cellTakenByRectangle(design: Design, x: number, y: number): boolean {
+  const key = toKey(x, y);
+  for (const r of design.rectangles) {
+    if (rectangleCells(r).includes(key)) return true;
+  }
+  return false;
 }
 
 export function hasCube(design: Design, x: number, y: number): boolean {
@@ -42,6 +59,8 @@ export function addCube(
   y: number,
   type: CubeType = "standard",
 ): Design {
+  // Can't place a cube on a cell held by a rectangle.
+  if (cellTakenByRectangle(design, x, y)) return design;
   const key = toKey(x, y);
   const existed = design.cubes.includes(key);
   const currentType = design.cubeTypes?.[key] ?? "standard";
@@ -69,7 +88,8 @@ export function removeCube(design: Design, x: number, y: number): Design {
 }
 
 // Drag-add applies the chosen variant to every cell in the range — new
-// cells get created; existing cells are re-typed.
+// cells get created; existing cells are re-typed. Cells already held by a
+// rectangle are skipped.
 export function addRange(
   design: Design,
   from: CubeCoord,
@@ -78,12 +98,14 @@ export function addRange(
 ): Design {
   const [x1, x2] = from.x <= to.x ? [from.x, to.x] : [to.x, from.x];
   const [y1, y2] = from.y <= to.y ? [from.y, to.y] : [to.y, from.y];
+  const taken = occupiedCellKeys({ ...design, cubes: [] });
   const next = produce(design, (draft) => {
     const existing = new Set(draft.cubes);
     draft.cubeTypes ??= {};
     for (let x = x1; x <= x2; x++) {
       for (let y = y1; y <= y2; y++) {
         const key = toKey(x, y);
+        if (taken.has(key)) continue; // rectangle owns this cell
         if (!existing.has(key)) {
           existing.add(key);
           draft.cubes.push(key);
@@ -119,12 +141,13 @@ export function removeRange(
 }
 
 export function getBounds(design: Design): Bounds | null {
-  if (design.cubes.length === 0) return null;
+  const occupied = occupiedCellKeys(design);
+  if (occupied.size === 0) return null;
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  for (const key of design.cubes) {
+  for (const key of occupied) {
     const { x, y } = fromKey(key);
     if (x < minX) minX = x;
     if (y < minY) minY = y;
