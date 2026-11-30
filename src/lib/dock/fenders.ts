@@ -1,6 +1,7 @@
 import { produce } from "immer";
+import { occupiedCellKeys } from "./occupancy";
 import type { Design, Edge, Fender, FenderType } from "./types";
-import { toKey } from "./types";
+import { fromKey, toKey } from "./types";
 
 export function fenderId(
   type: FenderType,
@@ -35,32 +36,61 @@ export function fenderLugSlots(f: Fender): Array<{
   return [first, { x: p.x, y: p.y, outward: f.outward }];
 }
 
-// A grid corner (cx, cy) can anchor a short fender with outward=D if at
-// least one of the two cubes "behind" the corner (opposite to D) exists and
-// has its D-side edge exposed.
-//
-// Example outward=N: body is above the corner, so the attaching cubes sit
-// below the corner — cells (cx-1, cy-1) and (cx, cy-1). At least one must
-// exist with N exposed.
+// A grid corner (cx, cy) can anchor a short fender with outward=D when:
+//   (a) (cx, cy) is a real LUG position of some piece (cube has lugs at all
+//       4 of its cell corners; a rectangle has lugs only at its 4 OUTER
+//       corners — midline grid-points inside a rect are NOT lugs).
+//   (b) At least one piece occupies a cell on the opposite-of-D side of the
+//       corner (so the fender has something physical to clip onto).
+//   (c) At least one cell on the D side of the corner is empty (so the body
+//       hangs into open water rather than pushing into another piece).
 export function canAnchorShortFender(
   design: Design,
   cornerX: number,
   cornerY: number,
   outward: Edge,
 ): boolean {
-  const cubes = new Set(design.cubes);
-  const attachingCells = behindCorner(cornerX, cornerY, outward);
-  for (const { x, y } of attachingCells) {
-    const key = toKey(x, y);
-    if (!cubes.has(key)) continue;
-    // Opposite of outward is the edge name on the cube pointing back
-    // toward the corner — no wait, the cube is behind the corner, and its
-    // outward-facing edge is what connects to the fender. So the cube's
-    // "outward" side is the exposed edge we need.
-    if (isCubeEdgeExposed(design, x, y, outward)) return true;
+  if (!isLugCorner(design, cornerX, cornerY)) return false;
+
+  const occupied = occupiedCellKeys(design);
+  const inward = behindCorner(cornerX, cornerY, outward);
+  const hasAttaching = inward.some(({ x, y }) => occupied.has(toKey(x, y)));
+  if (!hasAttaching) return false;
+
+  // ALL cells on the outward side of the corner must be empty — otherwise
+  // the fender body (which spans half a cell each side of the lug) would
+  // overlap a piece. Using behindCorner with the opposite direction gives
+  // us exactly those 2 cells.
+  const opposite = OPPOSITE[outward];
+  const outwardCells = behindCorner(cornerX, cornerY, opposite);
+  return outwardCells.every(({ x, y }) => !occupied.has(toKey(x, y)));
+}
+
+// True when at least one piece has a corner-lug at (cornerX, cornerY).
+function isLugCorner(design: Design, cornerX: number, cornerY: number): boolean {
+  for (const key of design.cubes) {
+    const { x, y } = fromKey(key);
+    if (
+      (cornerX === x || cornerX === x + 1) &&
+      (cornerY === y || cornerY === y + 1)
+    ) {
+      return true;
+    }
+  }
+  for (const r of design.rectangles) {
+    const w = r.orientation === "horizontal" ? 2 : 1;
+    const h = r.orientation === "horizontal" ? 1 : 2;
+    if (
+      (cornerX === r.x || cornerX === r.x + w) &&
+      (cornerY === r.y || cornerY === r.y + h)
+    ) {
+      return true;
+    }
   }
   return false;
 }
+
+const OPPOSITE: Record<Edge, Edge> = { N: "S", S: "N", E: "W", W: "E" };
 
 export function canPlaceFender(
   design: Design,
@@ -73,13 +103,17 @@ export function canPlaceFender(
   if (type === "long") {
     const p = longFenderSecondCorner(cornerX, cornerY, outward);
     if (!canAnchorShortFender(design, p.x, p.y, outward)) return false;
-    // Plus: both lugs must sit on the SAME continuous exposed edge — the
-    // "shared" cube between them must exist with `outward` exposed.
+    // Plus: the cell between the two lugs on the inward side must be
+    // occupied AND its outward side empty, so the fender's body actually
+    // bridges a continuous dock edge.
     const shared = sharedCubeBetweenLugs(cornerX, cornerY, outward);
     if (!shared) return false;
-    const key = toKey(shared.x, shared.y);
-    if (!new Set(design.cubes).has(key)) return false;
-    if (!isCubeEdgeExposed(design, shared.x, shared.y, outward)) return false;
+    const occupiedCells = occupiedCellKeys(design);
+    if (!occupiedCells.has(toKey(shared.x, shared.y))) return false;
+    const off = NEIGHBOUR_OFFSET[outward];
+    if (occupiedCells.has(toKey(shared.x + off.dx, shared.y + off.dy))) {
+      return false;
+    }
   }
   // No other fender occupying any of the lug slots we'd use.
   const occupied = occupiedLugSlots(design);
@@ -148,34 +182,45 @@ export function findSnapTarget(
   type: FenderType,
   maxDistanceCells = 0.9,
 ): { cornerX: number; cornerY: number; outward: Edge } | null {
-  // Enumerate candidate corners by walking each cube's 4 corners, 4 outward
-  // directions. Dedup via a seen-set.
+  // Enumerate candidate corners from every piece in the design — cubes give
+  // 4 corners each, rectangles give their 4 OUTER corners (midline grid
+  // points are not lug positions). Dedup via a seen-set.
   const seen = new Set<string>();
   let best: { cornerX: number; cornerY: number; outward: Edge; d: number } | null = null;
-  for (const key of design.cubes) {
-    const [cx, cy] = key.split(",").map(Number);
-    const cornerCandidates: Array<[number, number]> = [
-      [cx, cy],
-      [cx + 1, cy],
-      [cx, cy + 1],
-      [cx + 1, cy + 1],
-    ];
-    for (const [cornerX, cornerY] of cornerCandidates) {
-      for (const outward of ALL_SIDES) {
-        const k = `${cornerX},${cornerY}:${outward}:${type}`;
-        if (seen.has(k)) continue;
-        seen.add(k);
-        if (!canPlaceFender(design, type, cornerX, cornerY, outward)) continue;
-        const mid = snapMidpoint(cornerX, cornerY, outward, type);
-        const d = Math.hypot(gx - mid.x, gy - mid.y);
-        if (d <= maxDistanceCells && (!best || d < best.d)) {
-          best = { cornerX, cornerY, outward, d };
-        }
+
+  const consider = (cornerX: number, cornerY: number) => {
+    for (const outward of ALL_SIDES) {
+      const k = `${cornerX},${cornerY}:${outward}:${type}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      if (!canPlaceFender(design, type, cornerX, cornerY, outward)) continue;
+      const mid = snapMidpoint(cornerX, cornerY, outward, type);
+      const d = Math.hypot(gx - mid.x, gy - mid.y);
+      if (d <= maxDistanceCells && (!best || d < best.d)) {
+        best = { cornerX, cornerY, outward, d };
       }
     }
+  };
+
+  for (const key of design.cubes) {
+    const [cx, cy] = key.split(",").map(Number);
+    consider(cx, cy);
+    consider(cx + 1, cy);
+    consider(cx, cy + 1);
+    consider(cx + 1, cy + 1);
   }
-  if (!best) return null;
-  return { cornerX: best.cornerX, cornerY: best.cornerY, outward: best.outward };
+  for (const r of design.rectangles) {
+    const w = r.orientation === "horizontal" ? 2 : 1;
+    const h = r.orientation === "horizontal" ? 1 : 2;
+    consider(r.x, r.y);
+    consider(r.x + w, r.y);
+    consider(r.x, r.y + h);
+    consider(r.x + w, r.y + h);
+  }
+
+  const winner = best as { cornerX: number; cornerY: number; outward: Edge; d: number } | null;
+  if (!winner) return null;
+  return { cornerX: winner.cornerX, cornerY: winner.cornerY, outward: winner.outward };
 }
 
 // Nearest existing fender to the cursor — used for right-click removal.
@@ -288,18 +333,6 @@ function sharedCubeBetweenLugs(
       // Cube west of both lugs: (cx-1, cy).
       return { x: cornerX - 1, y: cornerY };
   }
-}
-
-function isCubeEdgeExposed(
-  design: Design,
-  x: number,
-  y: number,
-  side: Edge,
-): boolean {
-  const cubes = new Set(design.cubes);
-  if (!cubes.has(toKey(x, y))) return false;
-  const { dx, dy } = NEIGHBOUR_OFFSET[side];
-  return !cubes.has(toKey(x + dx, y + dy));
 }
 
 const NEIGHBOUR_OFFSET: Record<Edge, { dx: number; dy: number }> = {

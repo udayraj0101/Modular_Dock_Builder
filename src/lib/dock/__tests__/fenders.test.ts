@@ -6,6 +6,7 @@ import {
   longFenderSecondCorner,
   removeFenderById,
 } from "../fenders";
+import { addRectangle } from "../rectangles";
 import { addCube, addRange, createEmptyDesign, removeCube } from "../design";
 
 // A 2×1 dock laid out at (0,0) and (1,0). Grid corners of interest:
@@ -66,6 +67,37 @@ describe("long fender placement", () => {
     expect(longFenderSecondCorner(3, 4, "S")).toEqual({ x: 4, y: 4 });
     expect(longFenderSecondCorner(3, 4, "E")).toEqual({ x: 3, y: 5 });
     expect(longFenderSecondCorner(3, 4, "W")).toEqual({ x: 3, y: 5 });
+  });
+});
+
+describe("fenders on rectangles", () => {
+  const rectOnly = () => {
+    // Horizontal U-float at (0,0) covering cells (0,0) and (1,0).
+    // Its outer-corner lugs sit at (0,0), (2,0), (0,1), (2,1).
+    return addFender(
+      addRectangle(createEmptyDesign("t"), "u", 0, 0, "horizontal"),
+      "short", 0, 0, "N",
+    );
+  };
+
+  it("accepts a short fender at a rectangle's outer corner", () => {
+    const d = rectOnly();
+    expect(d.fenders).toHaveLength(1);
+  });
+
+  it("rejects a short fender at a rectangle's MIDLINE grid-point (not a lug)", () => {
+    const base = addRectangle(createEmptyDesign("t"), "u", 0, 0, "horizontal");
+    // Grid corner (1, 0) is interior to the rectangle — no physical lug there.
+    expect(canPlaceFender(base, "short", 1, 0, "N")).toBe(false);
+  });
+
+  it("rejects a short fender at a corner that has no open outward side", () => {
+    // 3x1 strip of cubes. Corner (1,0) is between cubes (0,0) and (1,0) —
+    // the outward N cells (0,-1) and (1,-1) are open, so normally valid.
+    // Fill one of those cells → fender's body would clip that cube → reject.
+    let d = addRange(createEmptyDesign("t"), { x: 0, y: 0 }, { x: 2, y: 0 });
+    d = addCube(d, 0, -1); // covers the NW outward cell
+    expect(canPlaceFender(d, "short", 1, 0, "N")).toBe(false);
   });
 });
 
