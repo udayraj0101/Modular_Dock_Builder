@@ -1,6 +1,13 @@
-import type { Design, Edge, Fender, FenderType, ExposedEdges } from "@/lib/dock/types";
+import type {
+  CubeType,
+  Design,
+  Edge,
+  Fender,
+  FenderType,
+  ExposedEdges,
+} from "@/lib/dock/types";
 import { fromKey } from "@/lib/dock/types";
-import { getBounds, getDimensions } from "@/lib/dock/design";
+import { getBounds, getDimensions, getCubeType } from "@/lib/dock/design";
 import { getFourWayIntersections } from "@/lib/dock/adjacency";
 import { cellSize, type Viewport } from "./viewport";
 
@@ -21,7 +28,9 @@ export type RenderOptions = {
     type: FenderType;
   } | null;
   disconnected?: boolean;
+  // Per-type cube art. Missing entry falls back to cubeImage (standard).
   cubeImage?: HTMLImageElement | null;
+  cubeImages?: Partial<Record<CubeType, HTMLImageElement | null>>;
   pinImage?: HTMLImageElement | null;
   fenderShortImage?: HTMLImageElement | null;
   fenderLongImage?: HTMLImageElement | null;
@@ -63,7 +72,7 @@ export function renderDesign(
 
   drawBackground(ctx, width, height);
   drawGrid(ctx, width, height, viewport);
-  drawCubes(ctx, viewport, design, opts.cubeImage);
+  drawCubes(ctx, viewport, design, opts.cubeImage, opts.cubeImages);
   drawFenders(ctx, viewport, design, opts.fenderShortImage, opts.fenderLongImage);
   drawCenterPins(ctx, viewport, design, opts.pinImage);
   if (fenderPreview) {
@@ -133,26 +142,42 @@ function drawGrid(
   ctx.stroke();
 }
 
-// square_float.png: float body (excluding corner diamond lugs) fills ~78%
-// of the PNG; the diamond lugs extend to the PNG edge. Overshoot
-// (1/0.78 - 1) / 2 ≈ 0.13 scales the image so bodies touch and neighbour
-// lugs overlap at the shared grid corner. Note: the lugs stay visible as
-// 4 distinct diamonds at a 4-way junction — that is the art, not a bug.
-const LUG_OVERSHOOT = 0.13;
+// Each float PNG has its own body-to-PNG ratio, so each needs its own
+// overshoot to make the body exactly fill a grid cell (bodies touch at the
+// shared edge; corner lugs overlap at the shared grid corner).
+//
+// Formula: overshoot = (1 / body_fraction - 1) / 2
+//   standard: body ≈ 78% → 0.13
+//   v / ramp-v: tuned empirically — 0.13 left visible gaps, 0.19 overlapped
+//               too much, so 0.15 is the first attempt in between.
+const LUG_OVERSHOOT_BY_TYPE: Record<CubeType, number> = {
+  standard: 0.13,
+  v: 0.15,
+  "ramp-v": 0.15,
+};
 
 function drawCubes(
   ctx: CanvasRenderingContext2D,
   v: Viewport,
   design: Design,
-  image?: HTMLImageElement | null,
+  defaultImage?: HTMLImageElement | null,
+  imagesByType?: Partial<Record<CubeType, HTMLImageElement | null>>,
 ) {
   const s = cellSize(v);
+  const anyImageLoaded =
+    !!defaultImage ||
+    !!imagesByType?.v ||
+    !!imagesByType?.["ramp-v"] ||
+    !!imagesByType?.standard;
 
-  if (image) {
-    const overshoot = s * LUG_OVERSHOOT;
-    const drawSize = s + overshoot * 2;
+  if (anyImageLoaded) {
     for (const key of design.cubes) {
       const { x, y } = fromKey(key);
+      const type = getCubeType(design, x, y);
+      const image = imagesByType?.[type] ?? defaultImage;
+      if (!image) continue;
+      const overshoot = s * LUG_OVERSHOOT_BY_TYPE[type];
+      const drawSize = s + overshoot * 2;
       const px = x * s + v.panX;
       const py = y * s + v.panY;
       ctx.drawImage(

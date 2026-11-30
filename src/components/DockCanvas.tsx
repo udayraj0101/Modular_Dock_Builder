@@ -11,7 +11,7 @@ import {
   type Viewport,
 } from "@/lib/canvas/viewport";
 import { findFenderNear, findSnapTarget } from "@/lib/dock/fenders";
-import type { Edge, FenderType } from "@/lib/dock/types";
+import type { CubeType, Edge, FenderType } from "@/lib/dock/types";
 
 const PAN_THRESHOLD_PX = 3;
 
@@ -19,7 +19,7 @@ const PAN_THRESHOLD_PX = 3;
 // fenders snap to the nearest exposed outer edge; remove deletes a cube
 // (or fender if clicked on one).
 export type PlacementTool =
-  | { kind: "place-float" }
+  | { kind: "place-float"; floatType: CubeType }
   | { kind: "place-fender"; fenderType: FenderType }
   | { kind: "remove" };
 
@@ -70,6 +70,8 @@ export function DockCanvas({ api, tool }: Props) {
   const [pan, setPan] = useState<PanState | null>(null);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [cubeImage, setCubeImage] = useState<HTMLImageElement | null>(null);
+  const [vImage, setVImage] = useState<HTMLImageElement | null>(null);
+  const [rampVImage, setRampVImage] = useState<HTMLImageElement | null>(null);
   const [pinImage, setPinImage] = useState<HTMLImageElement | null>(null);
   const [fenderShortImage, setFenderShortImage] = useState<HTMLImageElement | null>(null);
   const [fenderLongImage, setFenderLongImage] = useState<HTMLImageElement | null>(null);
@@ -78,6 +80,18 @@ export function DockCanvas({ api, tool }: Props) {
     const img = new Image();
     img.src = "/assets/square_float.png";
     img.onload = () => setCubeImage(img);
+  }, []);
+
+  useEffect(() => {
+    const img = new Image();
+    img.src = "/assets/float_v.png";
+    img.onload = () => setVImage(img);
+  }, []);
+
+  useEffect(() => {
+    const img = new Image();
+    img.src = "/assets/float_ramp_v.png";
+    img.onload = () => setRampVImage(img);
   }, []);
 
   useEffect(() => {
@@ -146,6 +160,11 @@ export function DockCanvas({ api, tool }: Props) {
       fenderPreview: fenderSnap,
       disconnected,
       cubeImage,
+      cubeImages: {
+        standard: cubeImage,
+        v: vImage,
+        "ramp-v": rampVImage,
+      },
       pinImage,
       fenderShortImage,
       fenderLongImage,
@@ -159,6 +178,8 @@ export function DockCanvas({ api, tool }: Props) {
     fenderSnap,
     disconnected,
     cubeImage,
+    vImage,
+    rampVImage,
     pinImage,
     fenderShortImage,
     fenderLongImage,
@@ -328,18 +349,20 @@ export function DockCanvas({ api, tool }: Props) {
       }
       if (drag) {
         const { startGrid, currentGrid, mode, moved } = drag;
+        const floatType =
+          tool.kind === "place-float" ? tool.floatType : "standard";
         if (!moved) {
-          if (mode === "add") api.addCube(startGrid.x, startGrid.y);
+          if (mode === "add") api.addCube(startGrid.x, startGrid.y, floatType);
           else api.removeCube(startGrid.x, startGrid.y);
         } else if (mode === "add") {
-          api.addRange(startGrid, currentGrid);
+          api.addRange(startGrid, currentGrid, floatType);
         } else {
           api.removeRange(startGrid, currentGrid);
         }
         setDrag(null);
       }
     },
-    [api, drag, pan, screenToGridFraction],
+    [api, drag, pan, screenToGridFraction, tool],
   );
 
   const onPointerLeave = useCallback(() => {

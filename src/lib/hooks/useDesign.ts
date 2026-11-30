@@ -12,7 +12,7 @@ import {
   addFender as addFenderFn,
   removeFenderById as removeFenderByIdFn,
 } from "@/lib/dock/fenders";
-import type { Edge, FenderType } from "@/lib/dock/types";
+import type { CubeType, Edge, FenderType } from "@/lib/dock/types";
 import { getDimensions } from "@/lib/dock/design";
 import { getExposedEdges } from "@/lib/dock/adjacency";
 import { validate } from "@/lib/dock/connectivity";
@@ -67,7 +67,8 @@ export function useDesign(options: Options = {}) {
   );
 
   const addCube = useCallback(
-    (x: number, y: number) => commit(addCubeFn(design, x, y)),
+    (x: number, y: number, type: CubeType = "standard") =>
+      commit(addCubeFn(design, x, y, type)),
     [commit, design],
   );
 
@@ -77,7 +78,8 @@ export function useDesign(options: Options = {}) {
   );
 
   const addRange = useCallback(
-    (from: CubeCoord, to: CubeCoord) => commit(addRangeFn(design, from, to)),
+    (from: CubeCoord, to: CubeCoord, type: CubeType = "standard") =>
+      commit(addRangeFn(design, from, to, type)),
     [commit, design],
   );
 

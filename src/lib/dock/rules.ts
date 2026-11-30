@@ -1,4 +1,4 @@
-import { Design } from "./types";
+import type { CubeType, Design } from "./types";
 import {
   countExposedEdges,
   countFourWayIntersections,
@@ -11,8 +11,11 @@ export type BomLine = {
   quantity: number;
 };
 
+export type FloatCountsByType = Record<CubeType, number>;
+
 export type BomResult = {
   cubeCount: number;
+  cubeCountsByType: FloatCountsByType;
   internalConnections: number;
   exposedEdges: number;
   fourWayIntersections: number;
@@ -24,6 +27,7 @@ export type BomResult = {
 export type BomRules = {
   computeLines: (input: {
     cubeCount: number;
+    cubeCountsByType: FloatCountsByType;
     internalConnections: number;
     exposedEdges: number;
     fourWayIntersections: number;
@@ -32,17 +36,29 @@ export type BomRules = {
   }) => BomLine[];
 };
 
+// Client-supplied codes (from the 2D Assets sheet) for each float variant.
+// Order defines BOM line order — standard first, then variants.
+const FLOAT_LINES: Array<{ type: CubeType; code: string; label: string }> = [
+  { type: "standard", code: "MD-F-STD", label: "Standard float (500×500×400)" },
+  { type: "v", code: "MD-F-V", label: "V float (500×500×345)" },
+  { type: "ramp-v", code: "MD-F-VR", label: "Ramp V float (500×500×345)" },
+];
+
 export const placeholderRules: BomRules = {
   computeLines: ({
-    cubeCount,
+    cubeCountsByType,
     internalConnections,
     exposedEdges,
     fourWayIntersections,
     shortFenders,
     longFenders,
   }) => {
-    const lines: BomLine[] = [
-      { code: "CUBE-500", label: "500×500×400 mm float", quantity: cubeCount },
+    const lines: BomLine[] = [];
+    for (const { type, code, label } of FLOAT_LINES) {
+      const qty = cubeCountsByType[type];
+      if (qty > 0) lines.push({ code, label, quantity: qty });
+    }
+    lines.push(
       {
         code: "CONN-PIN",
         label: "Connection pin (placeholder — awaiting client spec)",
@@ -58,7 +74,7 @@ export const placeholderRules: BomRules = {
         label: "Exposed-edge cap (placeholder — awaiting client spec)",
         quantity: exposedEdges,
       },
-    ];
+    );
     if (shortFenders > 0) {
       lines.push({ code: "FENDER-SHORT", label: "Short fender", quantity: shortFenders });
     }
@@ -69,8 +85,19 @@ export const placeholderRules: BomRules = {
   },
 };
 
+function countCubesByType(design: Design): FloatCountsByType {
+  const counts: FloatCountsByType = { standard: 0, v: 0, "ramp-v": 0 };
+  const typeMap = design.cubeTypes ?? {};
+  for (const key of design.cubes) {
+    const t = typeMap[key] ?? "standard";
+    counts[t] = (counts[t] ?? 0) + 1;
+  }
+  return counts;
+}
+
 export function computeBom(design: Design, rules: BomRules = placeholderRules): BomResult {
   const cubeCount = design.cubes.length;
+  const cubeCountsByType = countCubesByType(design);
   const internalConnections = countInternalConnections(design);
   const exposedEdges = countExposedEdges(design);
   const fourWayIntersections = countFourWayIntersections(design);
@@ -82,6 +109,7 @@ export function computeBom(design: Design, rules: BomRules = placeholderRules): 
   }
   return {
     cubeCount,
+    cubeCountsByType,
     internalConnections,
     exposedEdges,
     fourWayIntersections,
@@ -89,6 +117,7 @@ export function computeBom(design: Design, rules: BomRules = placeholderRules): 
     longFenders,
     lines: rules.computeLines({
       cubeCount,
+      cubeCountsByType,
       internalConnections,
       exposedEdges,
       fourWayIntersections,

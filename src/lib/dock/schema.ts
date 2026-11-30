@@ -1,9 +1,11 @@
 import { z } from "zod";
-import type { CubeKey, Design, Fender } from "./types";
+import type { CubeKey, CubeType, Design, Fender } from "./types";
 
 const cubeKeySchema = z
   .string()
   .regex(/^-?\d+,-?\d+$/, "Cube key must be `x,y` integer pair");
+
+const cubeTypeSchema = z.enum(["standard", "v", "ramp-v"]);
 
 const fenderSchema = z.object({
   id: z.string().min(1),
@@ -22,7 +24,9 @@ export const designSchema = z.object({
     updatedAt: z.string(),
   }),
   cubes: z.array(cubeKeySchema),
-  // Optional for backwards compat with designs saved before fenders existed.
+  // Both optional for backwards compat: designs saved before these fields
+  // existed will parse cleanly and default to empty / all-standard.
+  cubeTypes: z.record(cubeKeySchema, cubeTypeSchema).optional(),
   fenders: z.array(fenderSchema).optional(),
 });
 
@@ -31,6 +35,7 @@ function normalize(parsed: z.infer<typeof designSchema>): Design {
     version: parsed.version,
     meta: parsed.meta,
     cubes: parsed.cubes as CubeKey[],
+    cubeTypes: (parsed.cubeTypes ?? {}) as Partial<Record<CubeKey, CubeType>>,
     fenders: (parsed.fenders ?? []) as Fender[],
   };
 }

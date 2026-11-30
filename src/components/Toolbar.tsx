@@ -68,7 +68,9 @@ export function Toolbar({ api, tool, onToolChange, view, onViewChange }: Props) 
         active={tool.kind === "remove"}
         onClick={() =>
           onToolChange(
-            tool.kind === "remove" ? { kind: "place-float" } : { kind: "remove" },
+            tool.kind === "remove"
+              ? { kind: "place-float", floatType: "standard" }
+              : { kind: "remove" },
           )
         }
         label="Remove"

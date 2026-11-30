@@ -31,10 +31,22 @@ const CATEGORIES: Category[] = [
     enabled: true,
     items: [
       {
-        id: "square-float",
-        name: "Square float",
+        id: "float-standard",
+        name: "Standard float",
         image: "/assets/square_float.png",
-        tool: { kind: "place-float" },
+        tool: { kind: "place-float", floatType: "standard" },
+      },
+      {
+        id: "float-v",
+        name: "V float",
+        image: "/assets/float_v.png",
+        tool: { kind: "place-float", floatType: "v" },
+      },
+      {
+        id: "float-ramp-v",
+        name: "Ramp V float",
+        image: "/assets/float_ramp_v.png",
+        tool: { kind: "place-float", floatType: "ramp-v" },
       },
     ],
   },
@@ -160,6 +172,9 @@ function isSameTool(a: PlacementTool, b: PlacementTool): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === "place-fender" && b.kind === "place-fender") {
     return a.fenderType === b.fenderType;
+  }
+  if (a.kind === "place-float" && b.kind === "place-float") {
+    return a.floatType === b.floatType;
   }
   return true;
 }

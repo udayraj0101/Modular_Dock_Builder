@@ -5,6 +5,7 @@ import {
   CUBE_SIZE_MM,
   CubeCoord,
   CubeKey,
+  CubeType,
   Design,
   DesignMeta,
   Dimensions,
@@ -20,18 +21,36 @@ export function createEmptyDesign(name = "Untitled dock"): Design {
     createdAt: now,
     updatedAt: now,
   };
-  return { version: 1, meta, cubes: [], fenders: [] };
+  return { version: 1, meta, cubes: [], cubeTypes: {}, fenders: [] };
 }
 
 export function hasCube(design: Design, x: number, y: number): boolean {
   return design.cubes.includes(toKey(x, y));
 }
 
-export function addCube(design: Design, x: number, y: number): Design {
+// Resolve the cube's type, defaulting to "standard" when the sparse map
+// doesn't have an entry (missing key = standard).
+export function getCubeType(design: Design, x: number, y: number): CubeType {
+  return design.cubeTypes?.[toKey(x, y)] ?? "standard";
+}
+
+// Clicking an existing cube with a different variant selected re-types it.
+// Placing the same variant on the same cell is a no-op.
+export function addCube(
+  design: Design,
+  x: number,
+  y: number,
+  type: CubeType = "standard",
+): Design {
   const key = toKey(x, y);
-  if (design.cubes.includes(key)) return design;
+  const existed = design.cubes.includes(key);
+  const currentType = design.cubeTypes?.[key] ?? "standard";
+  if (existed && currentType === type) return design;
   const next = produce(design, (draft) => {
-    draft.cubes.push(key);
+    if (!existed) draft.cubes.push(key);
+    draft.cubeTypes ??= {};
+    if (type === "standard") delete draft.cubeTypes[key];
+    else draft.cubeTypes[key] = type;
     draft.meta.updatedAt = new Date().toISOString();
   });
   return pruneInvalidFenders(next);
@@ -43,20 +62,25 @@ export function removeCube(design: Design, x: number, y: number): Design {
   if (idx === -1) return design;
   const next = produce(design, (draft) => {
     draft.cubes.splice(idx, 1);
+    if (draft.cubeTypes) delete draft.cubeTypes[key];
     draft.meta.updatedAt = new Date().toISOString();
   });
   return pruneInvalidFenders(next);
 }
 
+// Drag-add applies the chosen variant to every cell in the range — new
+// cells get created; existing cells are re-typed.
 export function addRange(
   design: Design,
   from: CubeCoord,
   to: CubeCoord,
+  type: CubeType = "standard",
 ): Design {
   const [x1, x2] = from.x <= to.x ? [from.x, to.x] : [to.x, from.x];
   const [y1, y2] = from.y <= to.y ? [from.y, to.y] : [to.y, from.y];
   const next = produce(design, (draft) => {
     const existing = new Set(draft.cubes);
+    draft.cubeTypes ??= {};
     for (let x = x1; x <= x2; x++) {
       for (let y = y1; y <= y2; y++) {
         const key = toKey(x, y);
@@ -64,6 +88,8 @@ export function addRange(
           existing.add(key);
           draft.cubes.push(key);
         }
+        if (type === "standard") delete draft.cubeTypes[key];
+        else draft.cubeTypes[key] = type;
       }
     }
     draft.meta.updatedAt = new Date().toISOString();
@@ -84,6 +110,9 @@ export function removeRange(
   }
   const next = produce(design, (draft) => {
     draft.cubes = draft.cubes.filter((k) => !kill.has(k));
+    if (draft.cubeTypes) {
+      for (const k of kill) delete draft.cubeTypes[k];
+    }
     draft.meta.updatedAt = new Date().toISOString();
   });
   return pruneInvalidFenders(next);

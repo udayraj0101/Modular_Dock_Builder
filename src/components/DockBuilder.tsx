@@ -10,7 +10,10 @@ import { Toolbar } from "./Toolbar";
 
 export function DockBuilder() {
   const api = useDesign();
-  const [tool, setTool] = useState<PlacementTool>({ kind: "place-float" });
+  const [tool, setTool] = useState<PlacementTool>({
+    kind: "place-float",
+    floatType: "standard",
+  });
   const [view, setView] = useState<"2d" | "3d">("2d");
 
   return (

@@ -32,6 +32,14 @@ export type DesignMeta = {
   updatedAt: string;
 };
 
+// Square-footprint float variants — all occupy one 500×500 grid cell and
+// share the same adjacency / fender / BOM-footprint logic. They differ only
+// in the art drawn in the 2D canvas and in the BOM line code.
+//   standard: MD-F-STD, 500×500×400
+//   v:        MD-F-V,   500×500×345
+//   ramp-v:   MD-F-VR,  500×500×345
+export type CubeType = "standard" | "v" | "ramp-v";
+
 export type FenderType = "short" | "long";
 
 // A fender's lug attaches to a GRID CORNER on the outer perimeter of the
@@ -51,6 +59,9 @@ export type Design = {
   version: 1;
   meta: DesignMeta;
   cubes: CubeKey[];
+  // Sparse map of non-default cube types. A missing key means "standard" —
+  // keeps the JSON small and old saved designs (pre-cubeTypes) parse cleanly.
+  cubeTypes?: Partial<Record<CubeKey, CubeType>>;
   fenders: Fender[];
 };
 
