@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import type { UseDesignReturn } from "@/lib/hooks/useDesign";
 import { renderDesign } from "@/lib/canvas/renderDesign";
 import { cellSize } from "@/lib/canvas/viewport";
@@ -64,7 +64,12 @@ type PanState = {
   pendingRemoveGrid: { x: number; y: number } | null;
 };
 
-export function DockCanvas({ api, tool, onToolChange }: Props) {
+// Wrapped in React.memo below so sidebar tab clicks (which only re-render the
+// Sidebar via its local activeCategory state) never re-render the canvas.
+// Also prevents the canvas from re-rendering when other parts of the tree
+// (toolbar, info-panel) update — the canvas has a large draw effect we want
+// to keep stable.
+function DockCanvasImpl({ api, tool, onToolChange }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState<Viewport>(() => ({
@@ -564,3 +569,5 @@ export function DockCanvas({ api, tool, onToolChange }: Props) {
     </div>
   );
 }
+
+export const DockCanvas = memo(DockCanvasImpl);

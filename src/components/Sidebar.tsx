@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import type { PlacementTool } from "./DockCanvas";
 
 type CategoryId =
@@ -119,7 +119,10 @@ type Props = {
   onToolChange: (t: PlacementTool) => void;
 };
 
-export function Sidebar({ tool, onToolChange }: Props) {
+// Memoised so unrelated DockBuilder renders (hover state, 3D toggle, etc.)
+// don't walk the sidebar's item tree. Only re-renders when `tool` changes
+// (to update the selected-ring) or when the user clicks a tab (local state).
+function SidebarImpl({ tool, onToolChange }: Props) {
   const [activeCategory, setActiveCategory] = useState<CategoryId>("floats");
   const current = CATEGORIES.find((c) => c.id === activeCategory) ?? CATEGORIES[0];
 
@@ -229,3 +232,5 @@ function isSameTool(a: PlacementTool, b: PlacementTool): boolean {
   }
   return true;
 }
+
+export const Sidebar = memo(SidebarImpl);
