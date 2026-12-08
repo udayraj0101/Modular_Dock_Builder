@@ -27,12 +27,16 @@ const PAN_THRESHOLD_PX = 3;
 
 // What the next left-click will do. Floats can be click-dragged over a range;
 // fenders snap to the nearest exposed outer edge; rectangles place a 2-cell
-// U-float at the cursor cell (R rotates orientation); remove deletes a cube,
-// fender, or rectangle depending on what's under the cursor.
+// U-float at the cursor cell (R rotates orientation); connectors (pins) are
+// not placeable yet — the tool kind exists so the sidebar selection works
+// visually until we wire up the data model. Remove deletes whatever is
+// under the cursor.
+export type ConnectorType = "connecting-pin";
 export type PlacementTool =
   | { kind: "place-float"; floatType: CubeType }
   | { kind: "place-fender"; fenderType: FenderType }
   | { kind: "place-rectangle"; rectType: RectType; orientation: RectOrientation }
+  | { kind: "place-connector"; connectorType: ConnectorType }
   | { kind: "remove" };
 
 type DragMode = "add" | "remove";

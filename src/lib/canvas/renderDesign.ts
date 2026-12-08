@@ -229,28 +229,29 @@ function drawCubes(
 
 // Fender depth (perpendicular to the dock edge) as a fraction of cell size.
 // Short and long need different depths because their PNGs have different
-// native aspect ratios — short is 2:1 (close to the render aspect), long is
-// 3:1 but has to span 2.17 cells to put its lugs at adjacent grid corners.
-// If we drew the long at the same depth as the short, the PNG would stretch
-// horizontally ~70% and distort the lug shapes. 0.55 halves that stretch
-// at the cost of making the long slightly deeper than the short.
+// native aspect ratios (short 2:1, long 3:1). Tuned by eye so each fender
+// looks proportional when drawn at its target width.
 const SHORT_FENDER_DEPTH_FRACTION = 0.42;
 const LONG_FENDER_DEPTH_FRACTION = 0.55;
-// Long fender width — derived so its two PNG lugs land exactly 1 world cell
-// apart at the grid corners. The long PNG (fender_long.png, 866×288) has
-// its lug centers at ~27% and ~73% of the image width, i.e. 46% apart. To
-// map 46% of the draw width to 1 cell:  drawWidth = 1 / 0.46 ≈ 2.17 cells.
-const LONG_FENDER_WIDTH_FRACTION = 2.17;
-// Short fender width — close to half the long-fender width so a short looks
-// like "half of a long" visually, but capped at 1.0 cell so two adjacent
-// shorts don't overlap (long/2 = 1.085 which would overlap by ~0.08 cell).
+// Long fender width — derived from pixel measurements of fender_long.png
+// (866×288, GPT-generated rosette-lug version): the two lug-hole centers
+// sit at 29.54 % and 70.48 % of PNG width (symmetric around centre),
+// i.e. 40.95 % apart. For those lug holes to end up 1 world cell apart
+// at the grid corners: drawWidth = 1 / 0.4095 = 2.44 cells.
+const LONG_FENDER_WIDTH_FRACTION = 2.44;
+// Short fender width — single lug (centered at 50 % of PNG), so any value
+// works for alignment. 1.0 keeps adjacent shorts just touching without
+// overlap and matches "half of a long" visually.
 const SHORT_FENDER_WIDTH_FRACTION = 1.0;
-// How far each fender's lug sinks visually into the cube's corner-lug area.
-// Short and long PNGs have different lug-tab proportions (short's tab is
-// taller relative to its body than long's), so they need separate insets to
-// end up looking equally "attached" to the dock.
-const SHORT_FENDER_INSET_FRACTION = 0.12;
-const LONG_FENDER_INSET_FRACTION = 0.13;
+// Fraction from the LUG edge of the PNG to the lug-hole center, measured
+// from the alpha channel of each PNG after the recompose pass that put the
+// clover-rosette lugs onto both fenders:
+//   fender_short.png (1774×887): lug hole center at (0.509, 0.297) of PNG.
+//   fender_long.png  (866×288):  lug hole centers at vertical 0.281 of PNG.
+// Used to compute the body center so the lug HOLE lands exactly on the
+// grid corner (and therefore exactly over the cube's corner-diamond lug).
+const SHORT_FENDER_LUG_HOLE_FRACTION = 0.297;
+const LONG_FENDER_LUG_HOLE_FRACTION = 0.281;
 
 // Fender is drawn as a rectangle `longDim × shortDim` centered at (cx, cy)
 // in screen space, rotated so the PNG's lug side faces the dock.
@@ -269,20 +270,23 @@ function fenderCenterAndRotation(
     (f.type === "long"
       ? LONG_FENDER_DEPTH_FRACTION
       : SHORT_FENDER_DEPTH_FRACTION);
-  const inset =
-    s *
-    (f.type === "long"
-      ? LONG_FENDER_INSET_FRACTION
-      : SHORT_FENDER_INSET_FRACTION);
-  // Short body: narrower than 1 cell so adjacent shorts leave a gap.
-  // Long body: 2 cells (two lugs 1 cell apart; body extends 0.5 beyond each).
   const widthCells =
     f.type === "long" ? LONG_FENDER_WIDTH_FRACTION : SHORT_FENDER_WIDTH_FRACTION;
   const longDim = widthCells * s;
   const shortDim = depth;
 
-  // The body's along-edge midpoint in world: for short, just the corner;
-  // for long, halfway between the two lugs (which are 1 cell apart).
+  // Perpendicular distance from body CENTER to the lug-hole center. Derived
+  // from the measured lug-hole fraction in the PNG (distance from lug-side
+  // edge). Used below to position the body so the hole lands on the grid
+  // corner regardless of PNG proportions.
+  const lugHoleFraction =
+    f.type === "long"
+      ? LONG_FENDER_LUG_HOLE_FRACTION
+      : SHORT_FENDER_LUG_HOLE_FRACTION;
+  const lugHoleOffset = (0.5 - lugHoleFraction) * shortDim;
+
+  // Along-edge midpoint shift: short has 1 lug centered on the corner (0),
+  // long has 2 lugs 1 cell apart centered on the SEAM between two cells (0.5).
   const alongShift = f.type === "long" ? 0.5 : 0;
 
   const cornerPxX = f.cornerX * s + v.panX;
@@ -290,32 +294,37 @@ function fenderCenterAndRotation(
 
   switch (f.outward) {
     case "S":
+      // Body hangs south of the dock; no rotation needed.
       return {
         cx: cornerPxX + alongShift * s,
-        cy: cornerPxY + depth / 2 - inset,
+        cy: cornerPxY + lugHoleOffset,
         longDim,
         shortDim,
         rot: 0,
       };
     case "N":
+      // Body above dock; rotate PNG 180° so lug faces south toward the dock.
       return {
         cx: cornerPxX + alongShift * s,
-        cy: cornerPxY - depth / 2 + inset,
+        cy: cornerPxY - lugHoleOffset,
         longDim,
         shortDim,
         rot: Math.PI,
       };
     case "E":
+      // Body east of dock; rotate -90° so PNG top (lug) becomes the left
+      // (facing the dock).
       return {
-        cx: cornerPxX + depth / 2 - inset,
+        cx: cornerPxX + lugHoleOffset,
         cy: cornerPxY + alongShift * s,
         longDim,
         shortDim,
         rot: -Math.PI / 2,
       };
     case "W":
+      // Body west of dock; rotate +90°.
       return {
-        cx: cornerPxX - depth / 2 + inset,
+        cx: cornerPxX - lugHoleOffset,
         cy: cornerPxY + alongShift * s,
         longDim,
         shortDim,

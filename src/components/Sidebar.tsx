@@ -96,7 +96,21 @@ const CATEGORIES: Category[] = [
     ],
   },
   { id: "accessories", label: "Accessories", enabled: false, items: [] },
-  { id: "connectors", label: "Connectors", enabled: false, items: [] },
+  {
+    id: "connectors",
+    label: "Connectors",
+    enabled: true,
+    items: [
+      {
+        id: "connecting-pin",
+        name: "Connecting pin",
+        image: "/assets/connecting_pin.png",
+        // Not placeable yet — tool still exists as a stub so selection works
+        // visually. Hook up real placement once the data model supports pins.
+        tool: { kind: "place-connector", connectorType: "connecting-pin" },
+      },
+    ],
+  },
   { id: "watercraft", label: "Watercraft", enabled: false, items: [] },
 ];
 
@@ -139,7 +153,10 @@ export function Sidebar({ tool, onToolChange }: Props) {
           );
         })}
       </nav>
-      <div className="flex-1 overflow-auto p-2">
+      {/* Reserve min-height so the item area never shrinks below one card.
+          This stops the main grid from reflowing when the user switches to a
+          category with fewer items, which was blanking the canvas. */}
+      <div className="flex-1 overflow-auto p-2" style={{ minHeight: 320 }}>
         {current.items.length === 0 ? (
           <p className="px-2 py-4 text-xs text-slate-400">
             No items in this category yet.
@@ -206,6 +223,9 @@ function isSameTool(a: PlacementTool, b: PlacementTool): boolean {
   // selecting the same rectangle item shouldn't toggle on its own.
   if (a.kind === "place-rectangle" && b.kind === "place-rectangle") {
     return a.rectType === b.rectType;
+  }
+  if (a.kind === "place-connector" && b.kind === "place-connector") {
+    return a.connectorType === b.connectorType;
   }
   return true;
 }
