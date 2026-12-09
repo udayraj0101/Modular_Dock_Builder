@@ -12,6 +12,7 @@ import type {
 import { fromKey } from "@/lib/dock/types";
 import { getBounds, getDimensions, getCubeType } from "@/lib/dock/design";
 import { getFourWayIntersections } from "@/lib/dock/adjacency";
+import { fenderLugSlots } from "@/lib/dock/fenders";
 import { cellSize, type Viewport } from "./viewport";
 
 export type RenderOptions = {
@@ -43,6 +44,7 @@ export type RenderOptions = {
   cubeImages?: Partial<Record<CubeType, HTMLImageElement | null>>;
   rectangleImages?: Partial<Record<RectType, HTMLImageElement | null>>;
   pinImage?: HTMLImageElement | null;
+  connectingPinImage?: HTMLImageElement | null;
   fenderShortImage?: HTMLImageElement | null;
   fenderLongImage?: HTMLImageElement | null;
 };
@@ -95,6 +97,7 @@ export function renderDesign(
   drawRectangles(ctx, viewport, design, opts.rectangleImages);
   drawFenders(ctx, viewport, design, opts.fenderShortImage, opts.fenderLongImage);
   drawCenterPins(ctx, viewport, design, opts.pinImage);
+  drawConnectingPins(ctx, viewport, design, opts.connectingPinImage);
   if (fenderPreview) {
     drawFenderPreview(
       ctx,
@@ -500,6 +503,43 @@ function drawCenterPins(
       Math.round(size),
       Math.round(size),
     );
+  }
+}
+
+// Connecting pin fits through the fender-lug hole and into the float's
+// corner-lug underneath. Drawn at each grid corner where a fender has a
+// lug — short fenders have 1, long fenders have 2. Sized a touch smaller
+// than the center pin (that one covers 4 lugs; this one covers 2).
+const CONNECTING_PIN_SIZE_FRACTION = 0.2;
+
+function drawConnectingPins(
+  ctx: CanvasRenderingContext2D,
+  v: Viewport,
+  design: Design,
+  image?: HTMLImageElement | null,
+) {
+  if (!image) return;
+  const s = cellSize(v);
+  const size = s * CONNECTING_PIN_SIZE_FRACTION;
+  const half = size / 2;
+  // Dedup in case two fenders ever share a lug slot (shouldn't happen —
+  // overlap prevention blocks it — but cheap safety).
+  const seen = new Set<string>();
+  for (const f of design.fenders) {
+    for (const slot of fenderLugSlots(f)) {
+      const key = `${slot.x},${slot.y}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const cx = slot.x * s + v.panX;
+      const cy = slot.y * s + v.panY;
+      ctx.drawImage(
+        image,
+        Math.round(cx - half),
+        Math.round(cy - half),
+        Math.round(size),
+        Math.round(size),
+      );
+    }
   }
 }
 

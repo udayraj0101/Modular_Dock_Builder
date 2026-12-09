@@ -105,6 +105,7 @@ function DockCanvasImpl({ api, tool, onToolChange }: Props) {
   const [lowURollerImage, setLowURollerImage] = useState<HTMLImageElement | null>(null);
   const [highUImage, setHighUImage] = useState<HTMLImageElement | null>(null);
   const [pinImage, setPinImage] = useState<HTMLImageElement | null>(null);
+  const [connectingPinImage, setConnectingPinImage] = useState<HTMLImageElement | null>(null);
   const [fenderShortImage, setFenderShortImage] = useState<HTMLImageElement | null>(null);
   const [fenderLongImage, setFenderLongImage] = useState<HTMLImageElement | null>(null);
 
@@ -148,6 +149,12 @@ function DockCanvasImpl({ api, tool, onToolChange }: Props) {
     const img = new Image();
     img.src = "/assets/center_pin.png";
     img.onload = () => setPinImage(img);
+  }, []);
+
+  useEffect(() => {
+    const img = new Image();
+    img.src = "/assets/connecting_pin.png";
+    img.onload = () => setConnectingPinImage(img);
   }, []);
 
   useEffect(() => {
@@ -223,6 +230,7 @@ function DockCanvasImpl({ api, tool, onToolChange }: Props) {
         "high-u": highUImage,
       },
       pinImage,
+      connectingPinImage,
       fenderShortImage,
       fenderLongImage,
     });
@@ -242,6 +250,7 @@ function DockCanvasImpl({ api, tool, onToolChange }: Props) {
     lowURollerImage,
     highUImage,
     pinImage,
+    connectingPinImage,
     fenderShortImage,
     fenderLongImage,
   ]);
